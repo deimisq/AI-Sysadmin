@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 
 interface TerminalComponentProps {
     active?: boolean;
+    clearVersion?: number;
     onCommand?: (command: string) => Promise<string>;
     externalCommand?: string; // To receive commands from AI
     hostname?: string; // Server hostname for prompt
@@ -13,7 +14,7 @@ interface TerminalComponentProps {
     externalOutput?: string; // To inject output directly from API
 }
 
-export default function LegacyTerminal({ active = true, onCommand, externalCommand, hostname = 'server', websocketUrl, externalOutput }: TerminalComponentProps) {
+export default function LegacyTerminal({ active = true, clearVersion = 0, onCommand, externalCommand, hostname = 'server', websocketUrl, externalOutput }: TerminalComponentProps) {
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -29,6 +30,10 @@ export default function LegacyTerminal({ active = true, onCommand, externalComma
         });
         return () => cancelAnimationFrame(frame);
     }, [active]);
+
+    useEffect(() => {
+        xtermRef.current?.clear();
+    }, [clearVersion]);
 
     // Create prompt with dynamic hostname (Legacy mode)
     const getPrompt = useCallback(() => {

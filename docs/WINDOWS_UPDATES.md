@@ -6,7 +6,7 @@ La versión visible usa solo tres números: `MAYOR.MENOR.COMPILACIÓN`, por ejem
 
 No se añaden sufijos `preview`, `ci`, intento o hash. El commit se conserva como metadato separado y se muestra en Ayuda. Los reintentos usan la misma versión; un release publicado es inmutable. No reiniciar el contador ni recrear el workflow conservando la misma línea MAYOR.MENOR. Al cambiar de línea, aumentar MAYOR o MENOR. El versionado de componentes legacy es independiente.
 
-Los pushes a `testing` publican releases del canal que consulta la app. Otras ramas publican prereleases, que el actualizador integrado ignora. Los releases anteriores `0.10.0-preview.*` se conservan como históricos y no se consideran candidatos. La primera instalación `0.11.N` requiere el instalador habitual porque las versiones anteriores no contienen el actualizador.
+Los pushes a `main` publican el release `latest` del canal que consulta la app. Los pushes a `testing` y otras ramas publican prereleases, que el actualizador integrado ignora. Los releases anteriores `0.10.0-preview.*` se conservan como históricos y no se consideran candidatos. La primera instalación `0.11.N` requiere el instalador habitual porque las versiones anteriores no contienen el actualizador.
 
 ## Uso desde la app instalada
 

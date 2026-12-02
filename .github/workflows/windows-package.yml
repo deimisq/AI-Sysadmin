@@ -131,7 +131,7 @@ jobs:
           if [[ -f "$asset_dir/RELEASE_NOTES.md" ]]; then printf '\n' >> release-notes.md; cat "$asset_dir/RELEASE_NOTES.md" >> release-notes.md; fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then echo "Release already published; keeping immutable assets."; exit 0; fi
           release_flags=(--prerelease --latest=false)
-          if [[ "$SOURCE_REF" == "testing" ]]; then release_flags=(--latest); fi
+          if [[ "$SOURCE_REF" == "main" ]]; then release_flags=(--latest); fi
           gh release create "$RELEASE_TAG" "$asset_dir"/*.exe "$asset_dir"/*.zip "$asset_dir"/SHA256SUMS.txt \
             --target "$SOURCE_SHA" --title "Windows $RELEASE_VERSION" \
             --notes-file release-notes.md "${release_flags[@]}"

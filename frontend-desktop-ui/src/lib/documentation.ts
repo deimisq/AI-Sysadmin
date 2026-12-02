@@ -37,6 +37,7 @@ Crea una conexión SSH con dirección, puerto, usuario y autenticación. No es o
 ## Trabajar en la terminal
 La sesión conserva su estado, incluido el directorio de trabajo. Puedes ejecutar comandos manualmente y preguntar después por su salida. Cerrar la pestaña termina la sesión; las preferencias de presentación no vuelven a conectar equipos. Si el servidor cierra la conexión, la pestaña muestra un aviso con el botón **Reconectar**, que abre una sesión nueva.
 
+Al abrir o activar una pestaña SSH, la terminal queda enfocada para escribir. Haz clic derecho en la pestaña para reiniciar la sesión, reconectarla, limpiar la terminal o cerrarla. Estas opciones actúan sobre la pestaña seleccionada.
 Seleccionar texto en la terminal SSH lo copia al portapapeles. El clic derecho pega su contenido en esa misma terminal y respeta el modo de pegado del servidor. El texto puede incluir saltos de línea; revísalo antes de pegarlo. También puedes usar Ctrl+V.
 Los comandos autorizados desde el chat se escriben en esa terminal, no en una conexión separada. Evita escribir otro mientras se ejecuta uno del agente. Atiende las preguntas interactivas en la terminal.
 Volver al prompt no demuestra un código de salida 0. Si el código no está disponible, el agente debe aclararlo.
@@ -55,7 +56,7 @@ Usa **Archivo → Nueva carpeta…** para organizar equipos. Buscar en el árbol
 El menú **Ver** permite alternar explorador y acompañante IA. Hay además un panel de herramientas opcional con sesiones, tareas IA y transferencias; puede estar oculto.
 Usa **Ctrl+Alt+B** para el explorador, **Ctrl+Alt+I** para IA y **Ctrl+Shift+P** para buscar acciones.
 
-Para cerrar una pestaña de conexión SSH o RDP, pulsa su botón de cierre o haz clic con el botón central sobre ella. Cerrar una pestaña inactiva no cambia la sesión seleccionada.
+Haz clic derecho en una pestaña para reiniciar o reconectar la sesión, limpiar una terminal SSH o cerrar esa pestaña. También puedes usar su botón de cierre o hacer clic con el botón central sobre ella. Cerrar una pestaña inactiva no cambia la sesión seleccionada.
 ## Qué se recuerda
 Se guardan tamaño normal y estado maximizado de la ventana, paneles visibles y expansión de carpetas y grupos por usuario y espacio. No se restauran sesiones remotas. El tamaño se adapta a límites compatibles con la pantalla.`, ['start', 'backup', 'updates']),
         article('files', 'Conexiones', 'Transferir archivos por SFTP', 'Sube o descarga archivos de una conexión SSH.', `## Abrir archivos remotos
@@ -162,6 +163,7 @@ Create an SSH connection with address, port, username and authentication. Root i
 ## Work in the terminal
 The session preserves state, including its working directory. Run commands manually and ask about their output later. Closing the tab ends the session; presentation preferences do not reconnect computers. If the server closes the connection, the tab shows a notice with a **Reconnect** button that opens a new session.
 
+An SSH terminal receives focus when its tab opens or becomes active. Right-click the tab to restart or reconnect the session, clear the terminal or close the tab. These actions apply to the selected tab.
 Selecting text in the SSH terminal copies it to the clipboard. Right-click pastes into that terminal and respects the server's paste mode. Text may contain newlines; review it before pasting. You can also use Ctrl+V.
 Authorized chat commands are typed into that terminal, not a separate connection. Avoid typing another while an agent command runs. Answer interactive prompts in the terminal.
 A prompt return does not prove exit code 0. The agent should state when the code is unavailable.
@@ -180,7 +182,7 @@ Use **File → New folder…** to organize computers. Tree search does not repla
 The **View** menu toggles explorer and AI companion. An optional tools panel contains sessions, AI tasks and transfers and may be hidden.
 Use **Ctrl+Alt+B** for explorer, **Ctrl+Alt+I** for AI and **Ctrl+Shift+P** to search actions.
 
-Close an SSH or RDP connection tab with its close button or a middle click anywhere on the tab. Closing an inactive tab leaves the selected session unchanged.
+Right-click a tab to restart or reconnect its session, clear an SSH terminal or close the tab. You can also use its close button or middle-click anywhere on it. Closing an inactive tab leaves the selected session unchanged.
 ## Remembered preferences
 Normal window size, maximized state, panel visibility and folder/group expansion are saved per user and workspace. Remote sessions are not restored. Window size is constrained to compatible screen limits.`, ['start', 'backup', 'updates']),
         article('files', 'Connections', 'SFTP file transfers', 'Upload and download through an SSH connection.', `## Open remote files

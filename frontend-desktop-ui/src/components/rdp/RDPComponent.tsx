@@ -1,5 +1,5 @@
 import { uiText } from '../../lib/ui-language';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 // import { invoke } from '@tauri-apps/api/core';
 import { Button } from '../ui/button';
 import type { Server } from '@/lib/api';
@@ -12,13 +12,15 @@ import { isLocalWorkspace } from '../../lib/workspace-mode';
 interface RDPComponentProps {
     serverData: Server;
     active?: boolean;
+    reconnectVersion?: number;
     onDisconnect: () => void;
     onSwitchToSSH?: () => void; // Optional callback to switch to SSH terminal mode
 }
 
-export function RDPComponent({ serverData, onDisconnect, active = true }: RDPComponentProps) {
+export function RDPComponent({ serverData, onDisconnect, active = true, reconnectVersion }: RDPComponentProps) {
     const local = isLocalWorkspace();
     const [retry, setRetry] = useState(0);
+    const lastReconnectVersion = useRef(reconnectVersion ?? 0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [credentials, setCredentials] = useState<{
@@ -32,6 +34,11 @@ export function RDPComponent({ serverData, onDisconnect, active = true }: RDPCom
     // Default to Native (FreeRDP) since we want the native integration experience
     const useGuacamole = false;
 
+    useEffect(() => {
+        if (reconnectVersion === undefined || lastReconnectVersion.current === reconnectVersion) return;
+        lastReconnectVersion.current = reconnectVersion;
+        setRetry(value => value + 1);
+    }, [reconnectVersion]);
 
     // Fetch credentials only
     useEffect(() => {

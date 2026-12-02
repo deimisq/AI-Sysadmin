@@ -1,5 +1,5 @@
 import { uiText } from '../lib/ui-language';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FolderOpen } from 'lucide-react';
 import LegacyTerminal from './LegacyTerminal';
@@ -14,6 +14,8 @@ import { useWorkspaceStore } from '../stores/workspaceStore';
 
 interface TerminalComponentProps {
     active?: boolean;
+    reconnectVersion?: number;
+    clearVersion?: number;
     onCommand?: (command: string) => Promise<string>;
     externalCommand?: string;
     hostname?: string;
@@ -32,7 +34,10 @@ export default function TerminalComponent(props: TerminalComponentProps) {
     const [retryCount, setRetryCount] = useState(0);
     const [serverInfo, setServerInfo] = useState<{ host: string; username: string } | null>(null);
     const [showFiles, setShowFiles] = useState(false);
+    const [forceSSH, setForceSSH] = useState(false);
     const connectionGeneration = useRef(0);
+    const lastReconnectVersion = useRef(props.reconnectVersion ?? 0);
+    const isWindows = props.serverData?.connection_protocol === 'rdp' || (!props.serverData?.connection_protocol && (props.serverData?.os_type || props.serverData?.os_info)?.toLowerCase().includes('windows'));
 
     useEffect(() => () => { connectionGeneration.current++; }, []);
     useEffect(() => () => {
@@ -57,6 +62,21 @@ export default function TerminalComponent(props: TerminalComponentProps) {
             autoConnect();
         }
     }, [isNativeSshAvailable, props.serverData, sessionId, connecting, retryCount]);
+
+    const reconnectSession = useCallback(() => {
+        connectionGeneration.current++;
+        setError(null);
+        setRetryCount(0);
+        setSessionId(null);
+        setServerInfo(null);
+        setConnecting(false);
+    }, []);
+
+    useEffect(() => {
+        if (props.reconnectVersion === undefined || lastReconnectVersion.current === props.reconnectVersion) return;
+        lastReconnectVersion.current = props.reconnectVersion;
+        if (!isWindows || forceSSH) reconnectSession();
+    }, [props.reconnectVersion, isWindows, forceSSH, reconnectSession]);
 
     const autoConnect = async () => {
         if (!props.serverData) return;
@@ -122,11 +142,6 @@ export default function TerminalComponent(props: TerminalComponentProps) {
         }
     };
 
-    // State to force SSH mode even for Windows servers
-    const [forceSSH, setForceSSH] = useState(false);
-
-    const isWindows = props.serverData?.connection_protocol === 'rdp' || (!props.serverData?.connection_protocol && (props.serverData?.os_type || props.serverData?.os_info)?.toLowerCase().includes('windows'));
-
     // Show RDP component for Windows servers (unless forceSSH is set)
     // Use isNativeRdpAvailable check here
     if (isWindows && isNativeRdpAvailable && props.serverData && !forceSSH) {
@@ -134,6 +149,7 @@ export default function TerminalComponent(props: TerminalComponentProps) {
             <RDPComponent
                 active={props.active}
                 serverData={props.serverData}
+                reconnectVersion={props.reconnectVersion}
                 onDisconnect={() => {
                     const state = useWorkspaceStore.getState();
                     const tab = state.tabs.find(tab => tab.server === props.serverData);
@@ -164,7 +180,13 @@ export default function TerminalComponent(props: TerminalComponentProps) {
                 )}
                 <div className="flex-grow flex overflow-hidden relative">
                     {props.serverData?.quick_protocol !== 'sftp' && <div className="flex-1 bg-black min-w-0">
-                        <InteractiveTerminal onReconnect={() => { setSessionId(null); setServerInfo(null); }} sessionId={sessionId} serverId={props.serverData?.quick_protocol ? undefined : props.serverData?.id} />
+                        <InteractiveTerminal
+                            active={props.active}
+                            clearVersion={props.clearVersion}
+                            onReconnect={reconnectSession}
+                            sessionId={sessionId}
+                            serverId={props.serverData?.quick_protocol ? undefined : props.serverData?.id}
+                        />
                     </div>}
                     { (showFiles || props.serverData?.quick_protocol === 'sftp') && (
                         <FileExplorer

@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 
 interface TerminalComponentProps {
+    active?: boolean;
     onCommand?: (command: string) => Promise<string>;
     externalCommand?: string; // To receive commands from AI
     hostname?: string; // Server hostname for prompt
@@ -12,12 +13,22 @@ interface TerminalComponentProps {
     externalOutput?: string; // To inject output directly from API
 }
 
-export default function LegacyTerminal({ onCommand, externalCommand, hostname = 'server', websocketUrl, externalOutput }: TerminalComponentProps) {
+export default function LegacyTerminal({ active = true, onCommand, externalCommand, hostname = 'server', websocketUrl, externalOutput }: TerminalComponentProps) {
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
     const commandRef = useRef("");
     const socketRef = useRef<WebSocket | null>(null);
+    const activeRef = useRef(active);
+    activeRef.current = active;
+
+    useEffect(() => {
+        if (!active) return;
+        const frame = requestAnimationFrame(() => {
+            if (terminalRef.current?.getClientRects().length) xtermRef.current?.focus();
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [active]);
 
     // Create prompt with dynamic hostname (Legacy mode)
     const getPrompt = useCallback(() => {
@@ -178,6 +189,12 @@ export default function LegacyTerminal({ onCommand, externalCommand, hostname = 
                             term.write(e);
                         }
                 }
+            });
+        }
+
+        if (activeRef.current) {
+            requestAnimationFrame(() => {
+                if (xtermRef.current === term && activeRef.current && terminalRef.current?.getClientRects().length) term.focus();
             });
         }
 

@@ -11,11 +11,13 @@ import { toast } from 'sonner';
 interface InteractiveTerminalProps {
     sessionId: string;
     serverId?: number;
+    active?: boolean;
+    clearVersion?: number;
     onClose?: () => void;
     onReconnect?: () => void;
 }
 
-export function InteractiveTerminal({ sessionId, onClose: _onClose, onReconnect }: InteractiveTerminalProps) {
+export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0, onClose: _onClose, onReconnect }: InteractiveTerminalProps) {
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -25,8 +27,22 @@ export function InteractiveTerminal({ sessionId, onClose: _onClose, onReconnect 
     const resizeObserverRef = useRef<ResizeObserver | null>(null);
     const clipboardCleanupRef = useRef<(() => void) | null>(null);
     const isMounted = useRef(true);
+    const activeRef = useRef(active);
+    activeRef.current = active;
     const [error, setError] = useState<string | null>(null);
     const [ended, setEnded] = useState(false);
+
+    useEffect(() => {
+        if (!active) return;
+        const frame = requestAnimationFrame(() => {
+            if (terminalRef.current?.getClientRects().length) xtermRef.current?.focus();
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [active, sessionId]);
+
+    useEffect(() => {
+        xtermRef.current?.clear();
+    }, [clearVersion]);
 
     useEffect(() => {
         isMounted.current = true;
@@ -170,6 +186,11 @@ export function InteractiveTerminal({ sessionId, onClose: _onClose, onReconnect 
                 }
                 resizeObserverRef.current = resizeObserver;
 
+                if (activeRef.current) {
+                    requestAnimationFrame(() => {
+                        if (isMounted.current && xtermRef.current === term && terminalRef.current?.getClientRects().length) term.focus();
+                    });
+                }
 
             } catch (err: any) {
                 console.error('Failed to create PTY:', err);

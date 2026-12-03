@@ -29,12 +29,12 @@ public partial class MainWindow
                 {
                     if (folders)
                     {
-                        using var uploadFolder = new System.Windows.Forms.FolderBrowserDialog
+                        var uploadFolder = new Microsoft.Win32.OpenFolderDialog
                         {
-                            Description = UserLanguage.Text("Subir archivo a ") + directory
+                            Title = UserLanguage.Text("Subir archivo a ") + directory
                         };
-                        return uploadFolder.ShowDialog(this) == System.Windows.Forms.DialogResult.OK
-                            ? (paths: new[] { uploadFolder.SelectedPath }, overwrite: false)
+                        return uploadFolder.ShowDialog(this) == true
+                            ? (paths: new[] { uploadFolder.FolderName }, overwrite: false)
                             : (paths: Array.Empty<string>(), overwrite: false);
                     }
                     var dialog = new Microsoft.Win32.OpenFileDialog
@@ -59,12 +59,12 @@ public partial class MainWindow
                     return (paths: selected is { } filePath ? new[] { filePath } : Array.Empty<string>(),
                         overwrite: selected != null && File.Exists(selected));
                 }
-                using var folder = new System.Windows.Forms.FolderBrowserDialog
+                var folder = new Microsoft.Win32.OpenFolderDialog
                 {
-                    Description = UserLanguage.Text("Selecciona la carpeta local para los archivos descargados.")
+                    Title = UserLanguage.Text("Selecciona la carpeta local para los archivos descargados.")
                 };
-                return folder.ShowDialog(this) == System.Windows.Forms.DialogResult.OK
-                    ? (paths: new[] { folder.SelectedPath }, overwrite: false)
+                return folder.ShowDialog(this) == true
+                    ? (paths: new[] { folder.FolderName }, overwrite: false)
                     : (paths: Array.Empty<string>(), overwrite: false);
             });
             if (chosen.paths.Length == 0) throw new OperationCanceledException();

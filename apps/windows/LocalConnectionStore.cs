@@ -189,14 +189,15 @@ public sealed partial class LocalConnectionStore
     private static string ContextIdentity(Connection server) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new {
         server.Id, server.Hostname, server.IpAddress, server.ConnectionProtocol, server.SshPort, server.RdpPort, server.SshUsername,
     })));
-    public AiInvocation PrepareAiInvocation(int serverId, string query, AiEvidence? evidence = null, bool evidenceReviewed = false, ExpectedAiTarget? expectedTarget = null) => WithInventory(data =>
+    public AiInvocation PrepareAiInvocation(int serverId, string query, AiEvidence? evidence = null, bool evidenceReviewed = false,
+        ExpectedAiTarget? expectedTarget = null, bool includeConversation = true) => WithInventory(data =>
     {
         if (data.Ai.ConsentVersion != AiConsentVersion || (data.Ai.ApiKey.Length == 0 && !AiProviders.IsLocal(AiProviders.Infer(data.Ai.Provider, data.Ai.BaseUrl))))
             throw new InvalidOperationException("Configura el proveedor y acepta el envío de contexto en Ajustes → IA.");
         if (string.IsNullOrWhiteSpace(query) || query.Length > 16000) throw new ArgumentException("La consulta debe tener entre 1 y 16000 caracteres.");
         if (evidence != null && (!evidenceReviewed || evidence.Content.Length is < 1 or > 12000 || evidence.Source is not ("manual" or "terminal-selection" or "diagnostic")))
             throw new ArgumentException("Revisa la evidencia seleccionada; el límite es de 12000 caracteres.");
-        if (serverId < 0) return PrepareTemporary(data, serverId, query, evidence, expectedTarget);
+        if (serverId < 0) return PrepareTemporary(data, serverId, query, evidence, expectedTarget, includeConversation);
         var server = data.Servers.SingleOrDefault(s => s.Id == serverId) ?? throw new InvalidOperationException("Conexión no encontrada.");
         if (expectedTarget != null && (expectedTarget.Address != server.IpAddress || expectedTarget.Protocol != server.ConnectionProtocol || expectedTarget.Port != (server.ConnectionProtocol == "rdp" ? server.RdpPort : server.SshPort)))
             throw new InvalidOperationException("La conexión cambió desde que abriste la sesión. Cierra la pestaña y vuelve a abrirla antes de compartir contexto.");
@@ -204,8 +205,10 @@ public sealed partial class LocalConnectionStore
             throw new ArgumentException("Revisa la evidencia seleccionada; el límite es de 12000 caracteres.");
         // Deliberately exclude credentials, descriptions and every other server.
         var identity = ContextIdentity(server);
-        var conversation = data.AiHistory.Where(turn => turn.ServerId == server.Id && turn.TargetIdentity == identity)
-            .TakeLast(16).Select(turn => new { turn.CreatedAt, turn.Query, turn.Analysis, turn.Command, turn.Kind }).ToArray();
+        var conversation = includeConversation
+            ? data.AiHistory.Where(turn => turn.ServerId == server.Id && turn.TargetIdentity == identity)
+                .TakeLast(16).Select(turn => (object)new { turn.CreatedAt, turn.Query, turn.Analysis, turn.Command, turn.Kind }).ToArray()
+            : Array.Empty<object>();
         var context = JsonSerializer.Serialize(new { server = new { server.Hostname, server.IpAddress, server.OsInfo, server.ConnectionProtocol }, query, evidence, conversation }, Json);
         return new AiInvocation(data.Ai.BaseUrl, data.Ai.Model, data.Ai.ApiKey, context, serverId, Fingerprint(server), server.HistoryEpoch, server.Hostname, server.IpAddress, query, evidence, AiProviders.Infer(data.Ai.Provider, data.Ai.BaseUrl), data.Ai.Username, data.Ai.Organization, data.Ai.Project, data.Ai.Workspace);
     });

@@ -40,14 +40,16 @@ public sealed partial class LocalConnectionStore
         }
     }
 
-    private AiInvocation PrepareTemporary(Inventory inventory, int id, string query, AiEvidence? evidence, ExpectedAiTarget? expected)
+    private AiInvocation PrepareTemporary(Inventory inventory, int id, string query, AiEvidence? evidence, ExpectedAiTarget? expected, bool includeConversation)
     {
         lock (_temporaryGate) {
             var temporary = Temporary(id);
             var target = temporary.Target;
             if (expected != null && (expected.Address != target.IpAddress || expected.Protocol != target.ConnectionProtocol || expected.Port != (target.ConnectionProtocol == "rdp" ? target.RdpPort : target.SshPort)))
                 throw new InvalidOperationException("El destino temporal no coincide con la sesión autenticada.");
-            var conversation = temporary.History.TakeLast(16).Select(turn => new { turn.CreatedAt, turn.Query, turn.Analysis, turn.Command, turn.Kind }).ToArray();
+            var conversation = includeConversation
+                ? temporary.History.TakeLast(16).Select(turn => (object)new { turn.CreatedAt, turn.Query, turn.Analysis, turn.Command, turn.Kind }).ToArray()
+                : Array.Empty<object>();
             var context = JsonSerializer.Serialize(new { server = new { target.Hostname, target.IpAddress, target.ConnectionProtocol }, query, evidence, conversation }, Json);
             return new(inventory.Ai.BaseUrl, inventory.Ai.Model, inventory.Ai.ApiKey, context, id, temporary.Fingerprint, target.HistoryEpoch, target.Hostname, target.IpAddress, query, evidence, AiProviders.Infer(inventory.Ai.Provider, inventory.Ai.BaseUrl), inventory.Ai.Username, inventory.Ai.Organization, inventory.Ai.Project, inventory.Ai.Workspace);
         }

@@ -152,8 +152,14 @@ public sealed class AppUpdates : IDisposable
     public void Restart() {
         if(_state!="restart" || _restart==null) throw new InvalidOperationException("No hay actualización lista para reiniciar.");
         VerifyFile();
-        var script=UpdateRestartScript.Create(Environment.ProcessId, _file, Path.GetDirectoryName(_restart)!, _digest, _size,
-            Path.Combine(_directory,"install.log"), UserLanguage.Text("No se pudo aplicar la actualización. Revisa el registro de instalación."));
+        var root=Path.GetFullPath(Path.GetDirectoryName(_restart)!);
+        Directory.CreateDirectory(_directory);
+        var backup=Path.GetFullPath(Path.Combine(_directory,"rollback-"+_version+"-"+Guid.NewGuid().ToString("N")));
+        var relative=Path.GetRelativePath(root,backup);
+        if(relative=="." || (!Path.IsPathRooted(relative) && !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal)))
+            throw new InvalidOperationException("La copia de recuperación debe estar fuera de la carpeta de instalación.");
+        var script=UpdateRestartScript.Create(Environment.ProcessId, _file, root, _digest, _size,
+            Path.Combine(_directory,"install.log"), backup, UserLanguage.Text("No se pudo aplicar la actualización. Se intentará restaurar la versión anterior; revisa el registro de instalación."));
         var helper=new ProcessStartInfo("powershell.exe") { UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden };
         foreach(var argument in new[] {"-NoProfile","-NonInteractive","-EncodedCommand",Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}) helper.ArgumentList.Add(argument);
         using var started=Process.Start(helper) ?? throw new InvalidOperationException("No se pudo iniciar el actualizador.");

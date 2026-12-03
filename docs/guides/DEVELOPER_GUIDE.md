@@ -14,6 +14,18 @@ Para validar el cliente: npm test y npm run build en frontend-desktop-ui; despu�
 
 Las integraciones SSH/SFTP requieren un intérprete Python con asyncssh indicado mediante AI_AGENT_SSH_LAB_PYTHON. Usan únicamente un laboratorio de loopback sintético. Las pruebas DPAPI requieren Windows con un perfil válido.
 
+## Matriz de validación
+
+| Suite | Dónde corre | Requisitos |
+|---|---|---|
+| `npm test` y `npm run build` (frontend-desktop-ui) | `ci.yml` y `windows-package.yml` | Node 22, `npm ci` |
+| `dotnet build` y `dotnet test apps/windows.Tests` | `ci.yml` y `windows-package.yml` | SDK de `global.json`, Windows |
+| Integración SSH/SFTP (`SshLabFact`, `SftpTransferTests`) | CI con `AI_AGENT_SSH_LAB_PYTHON=python` y asyncssh instalado | Sin la variable se **omiten** (no pasan); localmente indicar un Python con asyncssh |
+| Pruebas con DPAPI (historial IA, respaldo, mejora de datos, tareas) | Windows, perfil de usuario real | Se ejecutan con datos sintéticos y directorios aislados |
+| Paquete e instalador aislado (`scripts/test-windows-package.ps1 -ExerciseInstaller`, `test-installer-upgrade.ps1`) | `windows-package.yml` | WebView2 Runtime; no tocar la instalación del usuario |
+
+Comprobación manual opcional por proveedor IA: en una máquina de prueba, con una clave propia de ese proveedor, configurar el proveedor y modelo en Preferencias, enviar una consulta breve sin evidencia sensible y revisar que se distingan errores de autenticación, cuota e indisponibilidad. No hay pruebas automáticas contra proveedores reales: `AiProviderTests` usa un handler HTTP simulado. Pendiente: servidores simulados por proveedor (OpenAI, Anthropic, etc.) con respuestas de error y streaming. Los resultados omitidos o manuales deben informarse como tales.
+
 ## Seguridad y datos
 
 No probar contra equipos reales del usuario. No incluir claves, contraseñas, copias de conexiones ni archivos de entorno reales en Git. Conservar los datos locales al actualizar y usar directorios y claves de registro aisladas al probar el almacenamiento o el instalador.

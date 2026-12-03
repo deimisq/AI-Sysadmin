@@ -13,6 +13,9 @@ interface Transfer {
     total: number;
     error: string | null;
     fileName: string | null;
+    completedFiles: number;
+    totalFiles: number;
+    skippedFiles: number;
 }
 
 const activeTransfer = (transfer: Transfer | null) => !!transfer && ['preparing', 'transferring', 'cancelling'].includes(transfer.status);
@@ -40,6 +43,8 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
     const [error, setError] = useState<string | null>(null);
     const [transfer, setTransfer] = useState<Transfer | null>(null);
     const [starting, setStarting] = useState(false);
+    const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+    const [conflict, setConflict] = useState<'cancel' | 'skip' | 'overwrite'>('cancel');
     const refreshedTransfer = useRef<string | null>(null);
     const transferGeneration = useRef(0);
     const transferring = starting || activeTransfer(transfer);
@@ -64,7 +69,7 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
         return () => { stopped = true; clearTimeout(timer); if (transferGeneration.current === version) transferGeneration.current++; };
     }, [sessionId]);
 
-    const startTransfer = async (direction: 'upload' | 'download', name?: string) => {
+    const startTransfer = async (direction: 'upload' | 'download', names?: string | string[], folders = false) => {
         if (!directoryLoaded || loading || draftPath !== path) {
             setError('Abre primero la ruta escrita para confirmar la carpeta de transferencia.');
             return;
@@ -73,8 +78,12 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
         setStarting(true);
         setError(null);
         try {
-            const state = await sendCommand<Transfer>('sftp_transfer_start', { sessionId, direction, path, name });
-            if (version === transferGeneration.current) setTransfer(state);
+            const selectedNames = names === undefined ? undefined : Array.isArray(names) ? names : [names];
+            const state = await sendCommand<Transfer>('sftp_transfer_start', { sessionId, direction, path,
+                conflict, ...(folders ? { folders: true } : {}),
+                ...(selectedNames?.length === 1 ? { name: selectedNames[0] } : {}),
+                ...(selectedNames && selectedNames.length > 1 ? { names: selectedNames } : {}) });
+            if (version === transferGeneration.current) { setTransfer(state); setSelectedFiles([]); }
         } catch (reason) {
             if (version === transferGeneration.current) setError(String(reason));
         } finally {
@@ -99,6 +108,7 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
     const loadFiles = async (dirPath: string) => {
         const request = ++generation.current;
         setLoading(true);
+        setSelectedFiles([]);
         setDirectoryLoaded(false);
         setFiles([]);
         setError(null);
@@ -177,6 +187,14 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
                         title="Subir archivo a esta carpeta" aria-label="Subir archivo" className="p-1 disabled:opacity-30 hover:bg-[#333] rounded text-gray-300">
                         <Upload className="w-3.5 h-3.5 inline mr-1" /><span className="text-xs">{uiText("Subir")}</span>
                     </button>}
+                    {isWebView2() && <button disabled={loading || transferring || !directoryLoaded || draftPath !== path} onClick={() => void startTransfer('upload', undefined, true)}
+                        title={uiText("Subir carpeta a esta carpeta")} aria-label={uiText("Subir carpeta")} className="p-1 disabled:opacity-30 hover:bg-[#333] rounded text-gray-300">
+                        <Upload className="w-3.5 h-3.5 inline mr-1" /><span className="text-xs">{uiText("Subir carpeta")}</span>
+                    </button>}
+                    {isWebView2() && selectedFiles.length > 0 && <button disabled={loading || transferring || !directoryLoaded || draftPath !== path}
+                        onClick={() => void startTransfer('download', selectedFiles, files.some(file => file.is_dir && selectedFiles.includes(file.name)))} title={uiText("Descargar seleccionados")}
+                        className="p-1 disabled:opacity-30 hover:bg-[#333] rounded text-gray-300"><Download className="w-3.5 h-3.5 inline mr-1" /><span className="text-xs">{uiFormat("Descargar ({0})", selectedFiles.length)}</span>
+                    </button>}
                     <button disabled={loading} onClick={() => loadFiles(path)} title="Refrescar" className="p-1 hover:bg-[#333] rounded text-gray-400 hover:text-white transition-colors">
                         <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
                     </button>
@@ -203,6 +221,16 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
                 />
             </div>
 
+            {isWebView2() && <div className="p-2 border-b border-[#333] flex items-center gap-2 text-xs text-gray-300">
+                <label htmlFor="sftp-conflict">{uiText("Si el destino ya existe")}</label>
+                <select id="sftp-conflict" value={conflict} disabled={transferring} onChange={event => setConflict(event.target.value as typeof conflict)}
+                    className="min-w-0 flex-1 rounded border border-[#444] bg-[#202020] px-1 py-1 text-xs text-gray-200">
+                    <option value="cancel">{uiText("Cancelar la transferencia")}</option>
+                    <option value="skip">{uiText("Omitir los existentes")}</option>
+                    <option value="overwrite">{uiText("Sobrescribir los existentes")}</option>
+                </select>
+            </div>}
+
             <div className="p-2 border-b border-[#333]">
                 <input aria-label="Filtrar archivos de esta carpeta" placeholder="Filtrar por nombre…" value={filter} onChange={event => setFilter(event.target.value)} className="w-full rounded border border-[#444] bg-[#202020] px-2 py-1 text-xs text-gray-200" />
             </div>
@@ -218,6 +246,10 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
                 <div className="px-2 py-1 text-[11px] uppercase tracking-wide text-gray-400 border-b border-[#333] flex justify-between"><span>{uiText("Nombre / Modificado")}</span><span>{uiText("Tamaño")}</span></div>
                 {files.filter(file => file.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase())).map((file) => (
                     <div key={file.name} className="flex items-center">
+                    {isWebView2() && <input type="checkbox" aria-label={uiFormat("Seleccionar {0} para descargar", file.name)}
+                        checked={selectedFiles.includes(file.name)} disabled={transferring || loading || draftPath !== path}
+                        onChange={event => setSelectedFiles(previous => event.target.checked
+                            ? [...previous, file.name] : previous.filter(name => name !== file.name))} className="ml-1" />}
                     <button type="button" disabled={transferring}
                         onDoubleClick={() => handleNavigate(file)}
                         onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); handleNavigate(file); } }}
@@ -251,8 +283,11 @@ export function FileExplorer({ sessionId, initialPath = ".", onClose, className 
                 {activeTransfer(transfer) && <>
                     <progress className="w-full h-1.5" aria-label="Progreso de transferencia" max={Math.max(1, transfer.total)} value={transfer.bytes} />
                     <div>{formatSize(transfer.bytes)} / {formatSize(transfer.total)}</div>
+                    {transfer.totalFiles > 1 && <div>{uiFormat("{0} de {1} archivos completados", transfer.completedFiles, transfer.totalFiles)}</div>}
                     <button onClick={() => void cancelTransfer()} disabled={transfer.status === 'cancelling'} className="px-2 py-1 rounded border border-gray-600 disabled:opacity-40">{uiText("Cancelar transferencia")}</button>
                 </>}
+                {transfer.totalFiles > 1 && !activeTransfer(transfer) && <div>{uiFormat("{0} de {1} archivos completados", transfer.completedFiles, transfer.totalFiles)}</div>}
+                {transfer.skippedFiles > 0 && <div>{uiFormat("{0} archivos existentes omitidos", transfer.skippedFiles)}</div>}
                 {transfer.error && <div className="text-red-300 break-words">{transfer.error}</div>}
             </div>}
 

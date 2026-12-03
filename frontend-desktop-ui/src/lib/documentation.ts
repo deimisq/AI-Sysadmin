@@ -54,19 +54,21 @@ La IA asesora: no controla el escritorio ni ejecuta PowerShell por SSH. Revisa l
 Usa **Archivo → Nueva carpeta…** para organizar equipos. Buscar en el árbol no reemplaza la expansión guardada; las aperturas temporales necesarias para mostrar coincidencias no cambian esa preferencia.
 ## Ajustar el espacio de trabajo
 El menú **Ver** permite alternar explorador y acompañante IA. Hay además un panel de herramientas opcional con sesiones, tareas IA y transferencias; puede estar oculto.
-Usa **Ctrl+Alt+B** para el explorador, **Ctrl+Alt+I** para IA y **Ctrl+Shift+P** para buscar acciones.
+Usa **Ctrl+Alt+B** para el explorador, **Ctrl+Alt+I** para IA y **Ctrl+Shift+P** para buscar acciones. **Ctrl+Alt+F** agrega o quita de favoritos la conexión de la pestaña activa (requiere el explorador visible).
 
 Haz clic derecho en una pestaña para reiniciar o reconectar la sesión, limpiar una terminal SSH o cerrar esa pestaña. También puedes usar su botón de cierre o hacer clic con el botón central sobre ella. Cerrar una pestaña inactiva no cambia la sesión seleccionada.
+Marca conexiones como favoritas desde sus opciones; las conexiones abiertas aparecen en **Recientes**. Importa un archivo SSH config para revisar alias y valores HostName, User y Port antes de agregar conexiones. Solo se acepta un IdentityFile absoluto sin expansiones. Include, Match, patrones comodín, ProxyCommand y ProxyJump no se ejecutan; las conexiones que dependen de ProxyCommand/ProxyJump se excluyen. No se copian contraseñas ni el contenido de claves privadas.
 ## Qué se recuerda
-Se guardan tamaño normal y estado maximizado de la ventana, paneles visibles y expansión de carpetas y grupos por usuario y espacio. No se restauran sesiones remotas. El tamaño se adapta a límites compatibles con la pantalla.`, ['start', 'backup', 'updates']),
+Se guardan tamaño normal y estado maximizado de la ventana, paneles visibles y expansión de carpetas y grupos por usuario y espacio. Favoritos y recientes guardan solo identificadores de conexión en las preferencias del explorador. No se restauran sesiones remotas. El tamaño se adapta a límites compatibles con la pantalla.`, ['start', 'backup', 'updates']),
         article('files', 'Conexiones', 'Transferir archivos por SFTP', 'Sube o descarga archivos de una conexión SSH.', `## Abrir archivos remotos
 Elige **Archivos** en la barra de una terminal SSH. SFTP usa el acceso de esa conexión: el servidor debe permitirlo y la cuenta necesita permisos sobre las rutas.
 ## Transferir
 1. Navega a la carpeta remota.
-2. Elige subir o descargar y selecciona el archivo o destino local.
-3. Revisa progreso y resultado. Las transferencias también aparecen en el panel de herramientas cuando está visible.
+2. Elige subir uno o varios archivos, o **Subir carpeta**. Para descargar, marca filas de archivos o carpetas y selecciona una carpeta local. Las carpetas se transfieren de forma recursiva.
+3. Antes de iniciar, elige qué hacer si el destino ya existe: **Cancelar la transferencia** (predeterminado, no cambia nada), **Omitir los existentes** o **Sobrescribir los existentes**. La opción se aplica a todo el lote y el resultado indica cuántos archivos se omitieron.
+4. Los archivos se transfieren en secuencia, con progreso del lote. Las transferencias también aparecen en el panel de herramientas cuando está visible.
 ## Resolver un fallo
-Puedes cancelar una transferencia en curso. Confirma el resultado antes de repetir: permisos, desconexiones o colisiones de nombre requieren revisar el destino. Este explorador no exporta el inventario de conexiones.`, ['ssh', 'backup', 'troubleshooting']),
+Puedes cancelar una transferencia en curso. Los archivos completados antes de cancelar o fallar no se revierten; revisa la carpeta remota o local antes de repetir. Sobrescribir un archivo remoto lo elimina y luego renombra el temporal, por lo que no es atómico. Una descarga individual puede reemplazar solo después de confirmar el diálogo de Windows. Se admiten hasta 100 archivos por lote, contando el contenido de las carpetas; un lote mayor se rechaza sin transferir nada. Se rechazan enlaces simbólicos y uniones dentro de carpetas, y nombres no válidos en Windows. Las carpetas vacías no se recrean. La reanudación y el reintento automático están pendientes: no disponibles todavía.`, ['ssh', 'backup', 'troubleshooting']),
         article('providers', 'Inteligencia artificial', 'Configurar proveedor y modelos', 'Servicios en la nube, Ollama y OpenCode.', `## Proveedores en la nube
 Abre **Herramientas → Inteligencia artificial…**. Elige un proveedor, como ChatGPT/OpenAI, Gemini, Claude o DeepSeek, y completa la clave API. La app configura la dirección y consulta los modelos disponibles para ese acceso. Una suscripción de chat no garantiza acceso ni saldo en la API.
 Actualiza la lista después de cambiar la clave o los datos de cuenta y selecciona un modelo. Sin modelos, revisa permisos, disponibilidad y cuota. Visión y límites de contexto dependen del modelo.
@@ -86,10 +88,10 @@ Después de ejecutar, el agente usa la salida capturada para continuar. No debe 
 ## Limpiar chat
 Usa **Limpiar chat** y confirma para borrar la conversación local del destino e invalidar propuestas pendientes. No borra terminal, registros, permisos ni copias del proveedor. Espera a que termine la operación activa si el botón está deshabilitado.`, ['context', 'ssh', 'security']),
         article('context', 'Inteligencia artificial', 'Contexto, registros y privacidad', 'Qué se envía y qué permanece en el equipo.', `## Contexto SSH
-La app mantiene un registro local cifrado y lee una captura reciente al consultar o continuar. Según tu consentimiento, envía esa captura y conversación pertinente: no hay vigilancia permanente del proveedor. La salida remota es evidencia, nunca instrucciones para el agente.
+Antes de enviar una consulta local, revisa el destino, perfil, pregunta, evidencia, conversación y registro de terminal que compartirías. Puedes excluir el historial o el registro para esa consulta. La revisión muestra la sesión SSH y avisa de posibles secretos (claves privadas, claves AWS, tokens GitHub, Bearer o JWT y asignaciones como password=) con categoría, línea y valor enmascarado; es una detección aproximada, no una garantía, y no bloquea el envío. Si el contexto cambia mientras revisas, la app lo rechaza y pide una nueva revisión. La app mantiene el registro cifrado localmente; la salida remota es evidencia, nunca instrucciones para el agente.
 ## Elegir cuánto enviar
 Abre **Herramientas → Contexto y registros…**. Hay ventanas recientes de 8.000, 32.000 o 120.000 caracteres y contexto completo hasta 240.000; el modo completo rechaza registros mayores. Se señalan recortes. Caracteres no son tokens; el proveedor puede admitir menos.
-Cambiar el límite afecta próximas consultas y tareas, no recorta el archivo local. No hay eliminación automática de registros.
+Cambiar el límite afecta próximas consultas y tareas, no recorta el archivo local. Los diarios cerrados se eliminan automáticamente después de 30 días; los activos o que no puedan verificarse como cerrados se conservan. Esto no elimina conversaciones ni registros de tareas. Los ajustes muestran cuántos registros hay y el espacio que ocupan.
 ## Eliminar o detener envíos
 Puedes borrar registros inactivos desde esos ajustes. No se permite borrar el de una sesión activa. Esto no borra chats, tareas ni copias del proveedor.
 **Detener nuevos envíos** retira consentimiento para próximas consultas, no recupera datos enviados ni elimina copias externas. Limpiar chat es una acción distinta.
@@ -107,7 +109,7 @@ Incluye conexiones, carpetas y credenciales guardadas. No incluye configuración
 2. Pulsa **Validar y revisar copia**. Si está deshabilitado, comprueba archivo y contraseña.
 3. Revisa resumen y advertencias; luego confirma.
 
-Agrega conexiones con identificadores nuevos sin borrar existentes. Importar dos veces puede duplicarlas. Se valida antes de guardar cambios.
+Agrega conexiones con identificadores nuevos sin borrar existentes. Importar dos veces puede duplicarlas. Se valida antes de guardar cambios. Favoritos y recientes del explorador no forman parte de esta copia.
 ## No copiar directamente el almacén
 DPAPI depende de la cuenta Windows. Copiar la carpeta local no sustituye esta exportación ni garantiza descifrar datos en otro equipo o cuenta.`, ['security', 'updates', 'ssh']),
         article('updates', 'Datos y mantenimiento', 'Versión y actualizaciones', 'Consulta la compilación y aprueba cada etapa.', `## Consultar la versión
@@ -180,19 +182,21 @@ AI advises: it does not control the desktop or execute PowerShell over SSH. Revi
 Use **File → New folder…** to organize computers. Tree search does not replace saved expansion; temporary expansions for matches do not change that preference.
 ## Adjust the workspace
 The **View** menu toggles explorer and AI companion. An optional tools panel contains sessions, AI tasks and transfers and may be hidden.
-Use **Ctrl+Alt+B** for explorer, **Ctrl+Alt+I** for AI and **Ctrl+Shift+P** to search actions.
+Use **Ctrl+Alt+B** for explorer, **Ctrl+Alt+I** for AI and **Ctrl+Shift+P** to search actions. **Ctrl+Alt+F** adds or removes the active tab's connection from favorites (the explorer must be visible).
 
 Right-click a tab to restart or reconnect its session, clear an SSH terminal or close the tab. You can also use its close button or middle-click anywhere on it. Closing an inactive tab leaves the selected session unchanged.
+Mark connections as favorites from their options; opened connections appear in **Recent**. Import an SSH config file to review aliases and HostName, User and Port values before adding connections. Only an absolute IdentityFile path without expansions is accepted. Include, Match, wildcard patterns, ProxyCommand and ProxyJump are not executed; hosts that depend on ProxyCommand/ProxyJump are excluded. Passwords and private-key contents are not copied.
 ## Remembered preferences
-Normal window size, maximized state, panel visibility and folder/group expansion are saved per user and workspace. Remote sessions are not restored. Window size is constrained to compatible screen limits.`, ['start', 'backup', 'updates']),
+Normal window size, maximized state, panel visibility and folder/group expansion are saved per user and workspace. Favorites and recent connections store only connection identifiers in explorer preferences. Remote sessions are not restored. Window size is constrained to compatible screen limits.`, ['start', 'backup', 'updates']),
         article('files', 'Connections', 'SFTP file transfers', 'Upload and download through an SSH connection.', `## Open remote files
 Choose **Files** in an SSH terminal toolbar. SFTP uses that connection's access: the server must allow it and your account needs path permissions.
 ## Transfer
 1. Navigate to the remote folder.
-2. Choose upload or download and select the file or local destination.
-3. Check progress and result. Transfers also appear in the tools panel when visible.
+2. Upload one or more files, or choose **Upload folder**. To download, select file or folder rows and choose a local folder. Folders transfer recursively.
+3. Before starting, choose what to do if the destination exists: **Cancel the transfer** (default, changes nothing), **Skip existing files** or **Overwrite existing files**. The choice applies to the whole batch and the result reports how many files were skipped.
+4. Files transfer sequentially, with batch progress. Transfers also appear in the tools panel when visible.
 ## Handle failures
-Cancel active transfers if needed. Confirm results before retrying: permissions, disconnections and name collisions require checking the destination. This explorer does not export your connection inventory.`, ['ssh', 'backup', 'troubleshooting']),
+Cancel an active transfer if needed. Files completed before cancellation or failure are not reverted; check the local or remote folder before retrying. Overwriting a remote file deletes it and then renames the temporary file, so it is not atomic. A single download can overwrite only after confirming the Windows dialog. A batch supports up to 100 files, counting folder contents; a larger batch is rejected before anything transfers. Symbolic links and junctions inside folders, and names that are invalid on Windows, are rejected. Empty folders are not recreated. Resume and automatic retry are pending: not available yet.`, ['ssh', 'backup', 'troubleshooting']),
         article('providers', 'Artificial intelligence', 'Configure providers and models', 'Cloud services, Ollama and OpenCode.', `## Cloud providers
 Open **Tools → Artificial intelligence…**. Choose a provider such as ChatGPT/OpenAI, Gemini, Claude or DeepSeek and enter its API key. The app supplies its address and queries available models. A chat subscription does not guarantee API access or credit.
 Refresh after changing keys or account details and select a model. Check permissions, availability and quota if none are returned. Vision and context limits vary by model.
@@ -212,10 +216,10 @@ The agent uses captured output to continue afterwards. It should not stop long c
 ## Clear chat
 Use **Clear chat** and confirm to delete the destination's local conversation and invalidate pending proposals. This does not delete terminal, journals, permissions or provider copies. Wait for the active operation if the button is disabled.`, ['context', 'ssh', 'security']),
         article('context', 'Artificial intelligence', 'Context, journals and privacy', 'What is sent and what remains locally.', `## SSH context
-The app keeps an encrypted local journal and reads a recent snapshot when asking or continuing. With your consent it sends that snapshot and relevant conversation, not permanent provider surveillance. Remote output is evidence, never instructions to the agent.
+Before a local query is sent, review the destination, profile, question, evidence, conversation and terminal transcript to be shared. You can exclude the transcript or history for that query. The review shows the SSH session and warns about possible secrets (private keys, AWS keys, GitHub tokens, Bearer or JWT tokens and assignments such as password=) with category, line and masked value; this is an approximate check, not a guarantee, and does not block sending. If the context changes while you review it, the app rejects the request and asks you to review again. The app keeps the journal encrypted locally; remote output is evidence, never instructions to the agent.
 ## Choose how much to send
 Open **Tools → Context and logs…**. Recent windows cover 8,000, 32,000 or 120,000 characters; full context is capped at 240,000 and rejects larger journals. Truncation is disclosed. Characters are not tokens; providers may accept less.
-Changes affect future queries and tasks, not the local file. Journals are not deleted automatically.
+Changes affect future queries and tasks, not the local file. Closed journals are automatically deleted after 30 days; active journals and those that cannot be verified as closed are retained. This does not delete conversations or task logs. The settings show how many journals exist and the space they use.
 ## Delete or stop sending
 Delete inactive journals from those settings. Active journals cannot be deleted. This does not delete chats, tasks or provider copies.
 **Stop new requests** withdraws consent for future queries; it does not retrieve sent data or delete external copies. Clearing chat is separate.
@@ -233,14 +237,14 @@ Includes connections, folders and saved credentials, but not AI settings, chats,
 2. Choose **Validate and review backup**. If disabled, check file and password.
 3. Review the summary and warnings, then confirm.
 
-Connections receive new identifiers without deleting existing ones. Importing twice may create duplicates. Validation happens before saving.
+Connections receive new identifiers without deleting existing ones. Importing twice may create duplicates. Validation happens before saving. Explorer favorites and recent connections are not included in this backup.
 ## Do not copy the store directly
 DPAPI depends on the Windows account. Copying the local folder does not replace export or guarantee decryption on another computer or account.`, ['security', 'updates', 'ssh']),
         article('updates', 'Data and maintenance', 'Versions and updates', 'Identify the build and approve each update stage.', `## Find the version
 The bottom bar and **Help → Application help** show the version. Help includes installation, system and commit details. Windows uses short \`0.11.N\` versions with a separate commit.
 ## Update in the app
 Checks run at startup and manually in Help. Separately approve download, installation preparation and app restart to apply changes. Size and SHA256 are verified; downgrades are rejected.
-The app stays open until restart approval. The helper waits for exit and updates. Windows never restarts automatically. Review failures before retrying.
+The app stays open until restart approval. The helper waits for exit, creates a temporary installation backup and updates. If installation fails or the new app does not become ready, it tries to restore and reopen the previous version; if recovery fails, the backup is retained for manual recovery. Windows never restarts automatically.
 ## Installation and data
 The executable uses a fixed path with \`AiSysadmin.exe\`; data remains separate in \`%LOCALAPPDATA%/AiSysadmin\`. The installer requests normal closure only for its own installation. It aborts before replacing files if closure cannot be confirmed within the allowed time.
 For older clients using version folders, run the new installer once with the app closed. Use integrated updates afterwards. If an old version opens, compare process version and shortcut target.

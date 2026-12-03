@@ -160,6 +160,53 @@ public sealed class LocalAiCompanionTests : IDisposable
         Assert.True(result.GetProperty("context_truncated").GetBoolean()); Assert.Equal(4000,result.GetProperty("context_characters").GetInt32());
         Assert.Contains("Contexto de terminal parcial",result.GetProperty("analysis").GetProperty("analysis").GetString());
     }
+    [Fact]
+    public async Task ContextPreviewIsLocalCanExcludeSourcesAndRejectsChangedContextBeforeProviderRequest()
+    {
+        Setup(); var store=Store;
+        store.SaveAiTurn(store.PrepareAiInvocation(1,"Earlier question"),"Earlier answer",null);
+        using var journal=new TerminalContextStore(Path.Combine(_directory,"preview-terminal"));
+        var target=store.GetLocalSshTarget(1); var session=Guid.NewGuid().ToString();
+        journal.Register(session,1,target.Fingerprint); journal.Append(session,Encoding.UTF8.GetBytes("private terminal marker"));
+        var handler=new Handler(_=>throw new Exception("Preview and stale context must not call the provider"));
+        using var service=new LocalAiService(store,handler,(id,fingerprint,hint)=>journal.ReadAsync(id,fingerprint,hint));
+        var preview=await service.PreviewAsync(Body(new{server_id=1,problem_description="Current question",terminal_session_id=session}));
+        Assert.Equal("private terminal marker",preview.GetProperty("terminal_context").GetString());
+        Assert.Contains("Earlier answer",preview.GetProperty("conversation").GetRawText());
+        Assert.Equal(0,handler.Calls);
+
+        journal.Append(session,Encoding.UTF8.GetBytes(" changed after preview"));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>service.DiagnoseAsync(Body(new{
+            server_id=1,problem_description="Current question",terminal_session_id=session,
+            context_preview_token=preview.GetProperty("preview_token").GetString()
+        })));
+        Assert.Equal(0,handler.Calls);
+
+        var reduced=await service.PreviewAsync(Body(new{
+            server_id=1,problem_description="Current question",terminal_session_id=session,
+            include_terminal_context=false,include_conversation=false
+        }));
+        Assert.Equal(JsonValueKind.Null,reduced.GetProperty("terminal_context").ValueKind);
+        Assert.Empty(reduced.GetProperty("conversation").EnumerateArray());
+        Assert.Equal(0,handler.Calls);
+
+        var reducedHandler=new Handler(async request=>{
+            var payload=await request.Content!.ReadAsStringAsync();
+            Assert.DoesNotContain("private terminal marker",payload);
+            Assert.DoesNotContain("Earlier answer",payload);
+            using var json=JsonDocument.Parse(payload);
+            using var context=JsonDocument.Parse(json.RootElement.GetProperty("messages").EnumerateArray().ToArray()[^4].GetProperty("content").GetString()!);
+            Assert.False(context.RootElement.GetProperty("context").TryGetProperty("conversation",out _));
+            return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"choices\":[{\"message\":{\"content\":\"No prior context included\"}}]}")};
+        });
+        using var reducedService=new LocalAiService(store,reducedHandler,(id,fingerprint,hint)=>journal.ReadAsync(id,fingerprint,hint));
+        await reducedService.DiagnoseAsync(Body(new{
+            server_id=1,problem_description="Current question",terminal_session_id=session,
+            include_terminal_context=false,include_conversation=false,
+            context_preview_token=reduced.GetProperty("preview_token").GetString()
+        }));
+        Assert.Equal(1,reducedHandler.Calls);
+    }
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

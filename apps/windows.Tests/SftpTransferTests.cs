@@ -82,6 +82,60 @@ public sealed class SftpTransferTests
             SftpFileTransfer.Download(client, "/empty.bin", destination, true, deadline.Token, (_, _) => { });
             Assert.Empty(File.ReadAllBytes(destination));
             Assert.Throws<IOException>(() => SftpFileTransfer.Download(client, "/folder with spaces", destination, true, deadline.Token, (_, _) => { }));
+
+            var batchDirectory = Path.Combine(folder, "batch");
+            Directory.CreateDirectory(batchDirectory);
+            client.CreateDirectory("/batch");
+            var first = Path.Combine(folder, "first.bin"); var firstBytes = RandomNumberGenerator.GetBytes(128);
+            var second = Path.Combine(folder, "second.bin"); var secondBytes = RandomNumberGenerator.GetBytes(256);
+            File.WriteAllBytes(first, firstBytes); File.WriteAllBytes(second, secondBytes);
+            var batchProgress = new List<(string name, int complete, int count, long bytes, long total)>();
+            SftpFileTransfer.UploadBatch(client, [first, second], "/batch", deadline.Token,
+                (name, complete, count, bytesDone, total) => batchProgress.Add((name, complete, count, bytesDone, total)));
+            Assert.Equal(2, batchProgress[^1].complete);
+            Assert.Equal(2, batchProgress[^1].count);
+            Assert.Equal(firstBytes.Length + secondBytes.Length, batchProgress[^1].bytes);
+            SftpFileTransfer.DownloadBatch(client,
+                [("/batch/first.bin", "first.bin"), ("/batch/second.bin", "second.bin")],
+                batchDirectory, deadline.Token, (_, _, _, _, _) => { });
+            Assert.Equal(firstBytes, File.ReadAllBytes(Path.Combine(batchDirectory, "first.bin")));
+            Assert.Equal(secondBytes, File.ReadAllBytes(Path.Combine(batchDirectory, "second.bin")));
+            File.Delete(Path.Combine(batchDirectory, "second.bin"));
+            Assert.Throws<IOException>(() => SftpFileTransfer.DownloadBatch(client,
+                [("/batch/first.bin", "first.bin"), ("/batch/second.bin", "second.bin")],
+                batchDirectory, deadline.Token, (_, _, _, _, _) => { }));
+            Assert.False(File.Exists(Path.Combine(batchDirectory, "second.bin")));
+
+            client.CreateDirectory("/batch-collision");
+            client.WriteAllText("/batch-collision/taken.bin", "preexisting");
+            var newFile = Path.Combine(folder, "new.bin"); var takenFile = Path.Combine(folder, "taken.bin");
+            File.WriteAllText(newFile, "new"); File.WriteAllText(takenFile, "local");
+            Assert.Throws<IOException>(() => SftpFileTransfer.UploadBatch(client, [newFile, takenFile], "/batch-collision",
+                deadline.Token, (_, _, _, _, _) => { }));
+            Assert.False(client.Exists("/batch-collision/new.bin"));
+
+            // Explicit policies: skip leaves the remote file and reports it; overwrite replaces it.
+            Assert.Equal(1, SftpFileTransfer.UploadBatch(client, [newFile, takenFile], "/batch-collision",
+                deadline.Token, (_, _, _, _, _) => { }, SftpConflictPolicy.Skip));
+            Assert.Equal("new", client.ReadAllText("/batch-collision/new.bin"));
+            Assert.Equal("preexisting", client.ReadAllText("/batch-collision/taken.bin"));
+            Assert.Equal(0, SftpFileTransfer.UploadBatch(client, [takenFile], "/batch-collision",
+                deadline.Token, (_, _, _, _, _) => { }, SftpConflictPolicy.Overwrite));
+            Assert.Equal("local", client.ReadAllText("/batch-collision/taken.bin"));
+
+            // Folder upload creates nested directories; folder download recreates them and honors the policy.
+            var tree = Path.Combine(folder, "tree");
+            Directory.CreateDirectory(Path.Combine(tree, "sub"));
+            File.WriteAllText(Path.Combine(tree, "a.txt"), "a"); File.WriteAllText(Path.Combine(tree, "sub", "b.txt"), "b");
+            SftpFileTransfer.UploadBatch(client, [tree], "/", deadline.Token, (_, _, _, _, _) => { });
+            Assert.Equal("b", client.ReadAllText("/tree/sub/b.txt"));
+            var restored = Path.Combine(folder, "restored");
+            Directory.CreateDirectory(restored);
+            SftpFileTransfer.DownloadBatch(client, [("/tree", "tree")], restored, deadline.Token, (_, _, _, _, _) => { });
+            Assert.Equal("b", File.ReadAllText(Path.Combine(restored, "tree", "sub", "b.txt")));
+            Assert.Throws<IOException>(() => SftpFileTransfer.DownloadBatch(client, [("/tree", "tree")], restored, deadline.Token, (_, _, _, _, _) => { }));
+            Assert.Equal(2, SftpFileTransfer.DownloadBatch(client, [("/tree", "tree")], restored, deadline.Token,
+                (_, _, _, _, _) => { }, SftpConflictPolicy.Skip));
         }
         finally
         {
@@ -104,6 +158,9 @@ public sealed class SftpTransferTests
             finally { finished.SetResult(); }
         });
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        job.SetBatchProgress("one", 1, 3);
+        Assert.Equal(1, job.Get("one")!.completedFiles);
+        Assert.Equal(3, job.Get("one")!.totalFiles);
         Assert.Null(job.Get("another"));
         Assert.Throws<InvalidOperationException>(() => job.Start("two", "download", (_, _) => Task.CompletedTask));
         job.Cancel("another", state.id);
@@ -122,6 +179,49 @@ public sealed class SftpTransferTests
     [InlineData("C:\\file")]
     [InlineData("bad\0name")]
     public void RejectsNamesThatAreNotASingleRemoteFile(string name) => Assert.Throws<ArgumentException>(() => SftpFileTransfer.Join("/", name));
+
+    [Theory]
+    [InlineData(null, SftpConflictPolicy.Cancel)]
+    [InlineData("", SftpConflictPolicy.Cancel)]
+    [InlineData("cancel", SftpConflictPolicy.Cancel)]
+    [InlineData("skip", SftpConflictPolicy.Skip)]
+    [InlineData("overwrite", SftpConflictPolicy.Overwrite)]
+    public void ParsesKnownConflictPolicies(string? value, SftpConflictPolicy expected) =>
+        Assert.Equal(expected, SftpFileTransfer.ParseConflictPolicy(value));
+
+    [Theory]
+    [InlineData("Overwrite")]
+    [InlineData("replace")]
+    [InlineData("true")]
+    public void RejectsUnknownConflictPolicies(string value) =>
+        Assert.Throws<ArgumentException>(() => SftpFileTransfer.ParseConflictPolicy(value));
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("CON")]
+    [InlineData("nul.txt")]
+    [InlineData("trailing.")]
+    [InlineData("a:b")]
+    public void DownloadBatchRejectsUnsafeLocalNamesBeforeTouchingTheServer(string name)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "aisys-names-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try { Assert.Throws<ArgumentException>(() => SftpFileTransfer.DownloadBatch(null!, [("/x", name)], folder, CancellationToken.None, (_, _, _, _, _) => { })); }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void UploadBatchRejectsFoldersAboveTheFileLimitBeforeTouchingTheServer()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "aisys-limit-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            for (var i = 0; i <= SftpFileTransfer.MaximumBatchFiles; i++) File.WriteAllText(Path.Combine(folder, i + ".txt"), "x");
+            Assert.Throws<IOException>(() => SftpFileTransfer.UploadBatch(null!, [folder], "/", CancellationToken.None, (_, _, _, _, _) => { }));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
 
     [Fact]
     public async Task CompletedCommitIsNotReportedAsCancelledAndFailedJobsReleaseTheirSlot()

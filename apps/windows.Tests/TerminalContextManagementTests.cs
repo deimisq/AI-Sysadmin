@@ -62,5 +62,23 @@ public sealed class TerminalContextManagementTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(()=>other.DeleteAsync(journals[0].Id));
         owner.Close(id); await owner.ListAsync(); await other.DeleteAsync(journals[0].Id); Assert.Empty(await other.ListAsync());
     }
+    [Fact] public async Task RetentionPurgesOnlyVerifiedClosedJournalsOlderThanThirtyDays()
+    {
+        using var store=new TerminalContextStore(_path);
+        var closedId=Guid.NewGuid().ToString();
+        store.Register(closedId,1,"target"); store.Append(closedId,Encoding.UTF8.GetBytes("expired output")); store.Close(closedId);
+        await store.ListAsync();
+        var closedFile=Directory.GetFiles(_path,"*.terminal").Single();
+        File.SetLastWriteTimeUtc(closedFile,DateTime.UtcNow.AddDays(-31));
+
+        var activeId=Guid.NewGuid().ToString();
+        store.Register(activeId,2,"target"); store.Append(activeId,Encoding.UTF8.GetBytes("active output"));
+        var journals=await store.ListAsync();
+
+        Assert.Single(journals);
+        Assert.Equal(activeId.Replace("-",""),journals[0].Id,StringComparer.OrdinalIgnoreCase);
+        Assert.True(journals[0].Active);
+        Assert.False(File.Exists(closedFile));
+    }
     public void Dispose(){if(Directory.Exists(_path)) Directory.Delete(_path,true);}
 }

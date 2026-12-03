@@ -21,11 +21,14 @@ public sealed class TerminalContextStore : IDisposable
     private readonly object _disk = new();
     private readonly Channel<Work> _queue = Channel.CreateBounded<Work>(new BoundedChannelOptions(128) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly Task _writer;
+    private readonly Task<int> _startupRetentionCleanup;
+    private static readonly TimeSpan RetentionPeriod = TimeSpan.FromDays(30);
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("AiSysadmin.TerminalContext.v1");
     public TerminalContextStore(string? directory = null)
     {
         _directory = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiSysadmin", "TerminalContext");
         _writer = Task.Run(WriteLoop);
+        _startupRetentionCleanup = Task.Run(PurgeExpiredClosedOnStartup);
     }
     private string FilePath(string session) => Path.Combine(_directory, Guid.Parse(session).ToString("N") + ".terminal");
     public void Register(string sessionId, int serverId, string fingerprint)
@@ -162,6 +165,8 @@ public sealed class TerminalContextStore : IDisposable
     }
     public async Task<Journal[]> ListAsync()
     {
+        await _startupRetentionCleanup;
+        await PurgeExpiredClosedAsync();
         await FlushAsync();
         lock (_disk)
         {
@@ -184,6 +189,78 @@ public sealed class TerminalContextStore : IDisposable
                 catch (Exception ex) when (ex is IOException or CryptographicException or JsonException or ArgumentException or UnauthorizedAccessException)
                 { return new Journal(id,null,null,bytes,active,"No se pudo leer el encabezado del registro"); }
             }).OrderByDescending(item => item.StartedAt).ToArray();
+        }
+    }
+    public async Task<int> PurgeExpiredClosedAsync()
+    {
+        await FlushAsync();
+        lock (_disk)
+            return PurgeExpiredClosedLocked();
+    }
+    private int PurgeExpiredClosedOnStartup()
+    {
+        lock (_disk)
+            return PurgeExpiredClosedLocked();
+    }
+    private int PurgeExpiredClosedLocked()
+    {
+        if (!Directory.Exists(_directory)) return 0;
+        var cutoff = DateTime.UtcNow - RetentionPeriod;
+        var deleted = 0;
+        foreach (var file in Directory.EnumerateFiles(_directory, "*.terminal"))
+        {
+            if (File.GetLastWriteTimeUtc(file) >= cutoff) continue;
+            var id = Path.GetFileNameWithoutExtension(file);
+            if (!Guid.TryParseExact(id, "N", out var guid)) continue;
+            var state = _sessions.Values.FirstOrDefault(item => Guid.Parse(item.Header.SessionId) == guid);
+            if (state != null && !state.Closed) continue;
+            FileStream lease;
+            try { lease = new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) { continue; }
+            using (lease)
+            {
+                if (!IsClosedJournal(file, guid)) continue;
+                File.Delete(file);
+                if (state != null)
+                {
+                    state.Deleted = true;
+                    state.Error = "El registro de esta sesión venció según la política de retención.";
+                }
+                deleted++;
+            }
+        }
+        return deleted;
+    }
+    private static bool IsClosedJournal(string file, Guid expectedId)
+    {
+        try
+        {
+            using var input = File.OpenRead(file);
+            var first = ReadFrame(input);
+            Header? header;
+            try
+            {
+                if (first[0] != 0) return false;
+                header = JsonSerializer.Deserialize<Header>(first.AsSpan(1));
+            }
+            finally { CryptographicOperations.ZeroMemory(first); }
+            if (header == null || !Guid.TryParse(header.SessionId, out var sessionId) || sessionId != expectedId) return false;
+            var closed = false;
+            while (input.Position < input.Length)
+            {
+                var frame = ReadFrame(input);
+                try
+                {
+                    if (frame[0] == 2) closed = true;
+                    else if (frame[0] != 1 || closed) return false;
+                }
+                finally { CryptographicOperations.ZeroMemory(frame); }
+            }
+            return closed;
+        }
+        catch (Exception ex) when (ex is IOException or CryptographicException or JsonException or ArgumentException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
     private static bool IsLeased(string file)
@@ -214,8 +291,12 @@ public sealed class TerminalContextStore : IDisposable
     }
     public void Dispose()
     {
-        foreach (var session in _sessions.Keys) Close(session);
-        _queue.Writer.TryComplete();
-        _writer.Wait(TimeSpan.FromSeconds(3));
+        try { _startupRetentionCleanup.GetAwaiter().GetResult(); }
+        finally
+        {
+            foreach (var session in _sessions.Keys) Close(session);
+            _queue.Writer.TryComplete();
+            _writer.Wait(TimeSpan.FromSeconds(3));
+        }
     }
 }

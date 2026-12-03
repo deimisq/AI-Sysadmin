@@ -1,5 +1,7 @@
 # Implementación V3
 
+> Nota histórica: este documento describe la etapa .NET 8; el cliente vigente apunta a `net10.0-windows` (ver `global.json` y `apps/windows/AiSysadmin.csproj`).
+
 **Estado vigente:** la cuarta entrega cambia el enfoque a un acompañante conversacional con registro automático local de terminal. Sustituye el catálogo de consultas y la selección manual descritos en la tercera entrega, que queda como registro histórico.
 
 ## Primera entrega — 25 de octubre de 2026
@@ -87,7 +89,7 @@ La salida está en [la carpeta Release del cliente Windows](../apps/windows/bin/
 & '.preview-tools/dotnet/dotnet.exe' 'apps/windows/bin/Release/net8.0-windows/AiSysadmin.dll'
 ```
 
-Antes de publicar comercialmente sigue pendiente migrar el runtime a una versión con soporte suficiente, además del instalador, actualización y firma.
+Antes de publicar comercialmente sigue pendiente migrar el runtime a una versión con soporte suficiente, además del instalador, actualización y firma. (Actualización posterior: ya se migró a .NET 10; la firma Authenticode es opcional y depende de un certificado aún no probado.)
 
 ### Siguiente etapa
 
@@ -219,7 +221,7 @@ Las carpetas del modo local pasan del almacenamiento del navegador al inventario
 
 64 pruebas Windows aprobadas con laboratorio SSH activado y 17 pruebas del cliente. Las pruebas nuevas cubren recuperación de credenciales y árbol con remapeo de IDs, preservación del inventario/proveedor de destino, exclusión de claves IA e historial en el contenido descifrado, contraseña incorrecta, manipulación del archivo, revisión/confirmación, reintentos idempotentes, sal/nonce nuevos, revisiones de carpetas y migración desde formato 2. Las pruebas de recuperación usan distintos inventarios temporales bajo la misma cuenta Windows; no se realizó todavía una prueba manual en otro equipo/usuario.
 
-La comprobación visual final de esta pantalla y la descarga/restauración desde el cliente Windows quedan pendientes: la apertura de la vista previa no respondió en esta sesión. Continúan como prioridades la gestión de diarios/contextos extensos, la prueba del agente con un proveedor real y la actualización de runtime/instalador antes de distribución comercial.
+La comprobación visual final de esta pantalla y la descarga/restauración desde el cliente Windows quedan pendientes: la apertura de la vista previa no respondió en esta sesión. Continúan como prioridades la gestión de diarios/contextos extensos, la prueba del agente con un proveedor real (ver la [matriz de validación](guides/DEVELOPER_GUIDE.md#matriz-de-validación): hoy solo hay un handler simulado y una comprobación manual opcional; los proveedores simulados completos siguen pendientes) y la actualización de runtime/instalador antes de distribución comercial.
 
 ## Séptima entrega — gestión de registros y contexto extenso
 

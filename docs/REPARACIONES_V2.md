@@ -1,5 +1,7 @@
 # Reparaciones de arquitectura V2
 
+> Nota histórica: este documento describe la etapa .NET 8; el cliente vigente apunta a `net10.0-windows` (ver `global.json` y `apps/windows/AiSysadmin.csproj`).
+
 ## Cambios
 
 - Las rutas de diagnóstico, ejecución, credenciales y consola SSH comprueban usuario activo, organización y acceso al servidor antes de usar credenciales.

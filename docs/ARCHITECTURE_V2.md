@@ -21,7 +21,7 @@ Este documento define la estructura del proyecto para permitir el desarrollo par
 │   └── build/                # The produced HTML/JS/CSS bundle
 │
 └── apps/                     # [TEAM NATIVE APPS]
-    ├── windows/              # .NET 8 WPF Application
+    ├── windows/              # .NET 10 WPF Application
     │   ├── MainWindow.xaml   # Native Shell Layout
     │   ├── Services/         # Native RDP, SSH integration
     │   └── host/             # WebView2 Configuration
@@ -51,7 +51,7 @@ Este documento define la estructura del proyecto para permitir el desarrollo par
 ### 3. Native App Team (Windows/.NET)
 
 * **Objetivo:** Crear el contenedor de alto rendimiento.
-* **Stack:** .NET 8, WPF, WebView2.
+* **Stack:** .NET 10, WPF, WebView2.
 * **Tarea Crítica:** Implementar el **RDP Host Nativo**.
   * La App carga el `index.html` del *Frontend Team*.
   * Intersecta llamadas JS.

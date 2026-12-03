@@ -3,7 +3,8 @@ namespace AiSysadminDesktop;
 // One bounded in-memory job per application instance. No file contents enter the UI bridge.
 public sealed class SftpTransferJob
 {
-    public sealed record Snapshot(string id, string sessionId, string direction, string status, long bytes, long total, string? error, string? fileName);
+    public sealed record Snapshot(string id, string sessionId, string direction, string status, long bytes, long total,
+        string? error, string? fileName, int completedFiles, int totalFiles, int skippedFiles = 0);
     private readonly object _gate = new();
     private Snapshot? _state;
     private CancellationTokenSource? _cancellation;
@@ -21,7 +22,7 @@ public sealed class SftpTransferJob
         {
             if (_cancellation != null) throw new InvalidOperationException("Ya hay una transferencia en curso en la aplicación.");
             var cancellation = _cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(30));
-            var state = _state = new(Guid.NewGuid().ToString(), sessionId, direction, "preparing", 0, 0, null, null);
+            var state = _state = new(Guid.NewGuid().ToString(), sessionId, direction, "preparing", 0, 0, null, null, 0, 1);
             _ = Task.Run(async () =>
             {
                 string status; string? error = null;
@@ -49,6 +50,17 @@ public sealed class SftpTransferJob
     public void SetFileName(string sessionId, string fileName)
     {
         lock (_gate) if (_state?.sessionId == sessionId && _cancellation != null) _state = _state with { fileName = fileName };
+    }
+    public void SetBatchProgress(string sessionId, int completedFiles, int totalFiles)
+    {
+        lock (_gate)
+            if (_state?.sessionId == sessionId && _cancellation != null)
+                _state = _state with { completedFiles = completedFiles, totalFiles = totalFiles };
+    }
+
+    public void SetSkipped(string sessionId, int skippedFiles)
+    {
+        lock (_gate) if (_state?.sessionId == sessionId && _cancellation != null) _state = _state with { skippedFiles = skippedFiles };
     }
 
     public void Cancel(string sessionId, string? id = null)

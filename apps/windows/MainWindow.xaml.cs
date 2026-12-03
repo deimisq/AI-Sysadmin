@@ -331,10 +331,11 @@ namespace AiSysadminDesktop
                             if (!_closing) MainWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { requestId, result }));
                             return;
                         }
-                        if (type == "LOCAL_AI_DIAGNOSE")
+                        if (type is "LOCAL_AI_PREVIEW" or "LOCAL_AI_DIAGNOSE")
                         {
                             var aiBody = root.GetProperty("payload").Clone();
-                            var result = await Task.Run(() => _localAi.DiagnoseAsync(aiBody));
+                            var result = await Task.Run(() => type == "LOCAL_AI_PREVIEW"
+                                ? _localAi.PreviewAsync(aiBody) : _localAi.DiagnoseAsync(aiBody));
                             if (!_closing) MainWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { requestId, result }));
                             return;
                         }
@@ -464,8 +465,16 @@ namespace AiSysadminDesktop
                             var session = payload.GetProperty("sessionId").GetString() ?? "";
                             object? result;
                             if (type == "SFTP_TRANSFER_START")
+                            {
+                                var names = payload.TryGetProperty("names", out var selectedNames) && selectedNames.ValueKind == JsonValueKind.Array
+                                    ? selectedNames.EnumerateArray().Select(item => item.GetString() ?? "").ToArray()
+                                    : payload.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? new[] { name.GetString() ?? "" } : Array.Empty<string>();
+                                var conflictValue = payload.TryGetProperty("conflict", out var conflictElement) && conflictElement.ValueKind == JsonValueKind.String
+                                    ? conflictElement.GetString() : null;
+                                var foldersValue = payload.TryGetProperty("folders", out var foldersElement) && foldersElement.ValueKind == JsonValueKind.True;
                                 result = StartSftpTransfer(session, payload.GetProperty("direction").GetString() ?? "",
-                                    payload.GetProperty("path").GetString() ?? "", payload.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "");
+                                    payload.GetProperty("path").GetString() ?? "", names, conflictValue, foldersValue);
+                            }
                             else
                             {
                                 if (type == "SFTP_TRANSFER_CANCEL") _sftpTransfers.Cancel(session, payload.GetProperty("id").GetString() ?? "");

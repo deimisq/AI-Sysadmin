@@ -1,4 +1,4 @@
-# Guía de Desarrollo: Aplicación Nativa Windows (.NET 8)
+# Guía de Desarrollo: Aplicación Nativa Windows (.NET 10)
 
 Este documento está dirigido al equipo de desarrollo encargado del **Shell Nativo de Windows**. Su responsabilidad es crear el contenedor que aloja la interfaz de usuario (React) y gestiona las funcionalidades profundas del sistema operativo (RDP ActiveX, SSH Tunnels, File System).
 
@@ -6,13 +6,13 @@ Este documento está dirigido al equipo de desarrollo encargado del **Shell Nati
 
 La aplicación sigue el patrón **Hybrid Desktop Application**:
 
-* **Contendor:** WPF (.NET 8).
+* **Contenedor:** WPF (.NET 10).
 * **UI Principal:** React (cargado vía Microsoft Edge WebView2).
 * **Componentes Nativos:** Windows Forms Host (para ActiveX RDP) y Librerías de Red (.NET).
 
 ### Stack Tecnológico
 
-* **Lenguaje:** C# 12 / .NET 8.0 (LTS).
+* **Lenguaje:** C# 14 / .NET 10.0 (LTS).
 * **Framework UI:** WPF (Windows Presentation Foundation).
 * **Navegador Embebido:** Microsoft.Web.WebView2.
 * **RDP Client:** `MSTSCLib` (Microsoft Terminal Services Client ActiveX - `mstscax.dll`).
@@ -23,9 +23,9 @@ La aplicación sigue el patrón **Hybrid Desktop Application**:
 
 ### Requisitos Previos
 
-1. **Visual Studio 2022** (Community, Pro, o Enterprise).
+1. Visual Studio con soporte para .NET 10, o .NET SDK 10.0.403 indicado en `global.json`.
 2. **Workload:** ".NET Desktop Development".
-3. **Componentes Individuales:** Asegurarse de tener ".NET 8.0 Runtime" y "SDK".
+3. **Componentes Individuales:** Asegurarse de tener el SDK .NET 10.0.403.
 
 ### Configuración Inicial del Proyecto
 
@@ -128,7 +128,7 @@ Para trabajar rápidamente sin recompilar el frontend a cada cambio:
 ## 📦 Compilación y Distribución (Roadmap)
 
 1. **Build Frontend:** `cd frontend-desktop-ui && npm run build`.
-2. **Copy Assets:** Copiar el contenido de `dist/` a `apps/windows/bin/Release/net8.0-windows/wwwroot/`.
+2. **Copy Assets:** Copiar el contenido de `dist/` a `apps/windows/bin/Release/net10.0-windows10.0.17763.0/wwwroot/`.
 3. **Publish .NET:** `dotnet publish -c Release -r win-x64 --self-contained`.
 
 Esto generará un ejecutable único (o carpeta con dependencias) que no requiere que el cliente tenga Node.js ni Python instalados (si el backend se empaqueta o se accede remoto).

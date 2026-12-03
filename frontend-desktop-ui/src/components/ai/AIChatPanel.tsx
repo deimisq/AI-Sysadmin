@@ -1,8 +1,9 @@
 import { uiText, uiFormat } from '../../lib/ui-language';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Send, Sparkles, Loader2, Copy, Play, X, Trash2 } from 'lucide-react';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { api, diagnoseProblem } from '../../lib/api';
+import { scanForSecrets, type SecretCategory } from '../../lib/secret-scan';
+import { api, diagnoseProblem, previewDiagnoseContext, type AiContextPreview } from '../../lib/api';
 import { notifyAiConfiguration, type LocalAiConfiguration } from './LocalAiSettings';
 import { type Server } from '../../lib/api';
 import { toast } from 'sonner';
@@ -22,6 +23,11 @@ export function AIChatPanel() {
     if (server?.quick_protocol && !isLocalWorkspace()) return <p className="p-3 text-xs text-gray-400">{uiText("La IA de conexiones temporales requiere el espacio local de Windows.")}</p>;
     return <ServerAssistant key={server?.id ?? 'none'} server={server} />;
 }
+
+const secretLabels: Record<SecretCategory, () => string> = {
+    private_key: () => uiText("Clave privada"), aws_key: () => uiText("Clave AWS"), github_token: () => uiText("Token de GitHub"),
+    assignment: () => uiText("Contraseña, token o clave API"), bearer: () => uiText("Token Bearer"), jwt: () => uiText("Token JWT"),
+};
 
 function ServerAssistant({ server }: { server: Server | null }) {
     const local = isLocalWorkspace();
@@ -75,6 +81,17 @@ function ServerAssistant({ server }: { server: Server | null }) {
     const [messages, setMessages] = useState<{ role: 'user' | 'ai', content: string, command?: string, proposalId?: string, objective?: string, evidence?: AiEvidence | null, date?: string, target?: string, provider?: string }[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
+    const [contextPreview, setContextPreview] = useState<AiContextPreview | null>(null);
+    const [showContextPreview, setShowContextPreview] = useState(false);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [includeTerminalContext, setIncludeTerminalContext] = useState(true);
+    const [includeConversation, setIncludeConversation] = useState(true);
+    const secretFindings = useMemo(() => !contextPreview ? [] : scanForSecrets([
+        { name: uiText("Pregunta"), text: contextPreview.query },
+        { name: uiText("Registro de terminal"), text: includeTerminalContext ? contextPreview.terminal_context : null },
+        ...(includeConversation ? contextPreview.conversation.map(turn => ({ name: uiText("Historial de conversación"), text: [turn.query, turn.analysis, turn.command].filter(Boolean).join('\n') })) : []),
+    ]), [contextPreview, includeTerminalContext, includeConversation]);
+    const contextPreviewVersion = useRef(0);
     useEffect(() => {
         if (!server?.quick_protocol) return;
         requestVersion.current += 1;
@@ -110,7 +127,7 @@ function ServerAssistant({ server }: { server: Server | null }) {
         container?.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
     }, [messages, mode]);
 
-    const handleSend = async () => {
+    const handleSend = async (includeTerminal = true, includeHistory = true, previewToken?: string) => {
         if (!input.trim() || loading || executing || historyLoading || clearingHistory || !server || !accepted || waitingForTemporarySsh || capturing || (capture && !captureReviewed)) return;
         automaticSteps.current = 0;
         const version = ++requestVersion.current;
@@ -127,7 +144,9 @@ function ServerAssistant({ server }: { server: Server | null }) {
         try {
             if (server) {
                 // Server context mode
-                const res = await diagnoseProblem(server.id, userMsg, 'es', '2026-10-25', undefined, local ? server : undefined, local && !rdp ? useWorkspaceStore.getState().nativeSessions[server.id] : undefined, false, image);
+                const res = await diagnoseProblem(server.id, userMsg, 'es', '2026-10-25', undefined, local ? server : undefined,
+                    local && !rdp ? useWorkspaceStore.getState().nativeSessions[server.id] : undefined, false, image,
+                    { includeTerminalContext: includeTerminal, includeConversation: includeHistory, previewToken });
                 if (version !== requestVersion.current) return;
 
                 // Parse response
@@ -156,6 +175,45 @@ function ServerAssistant({ server }: { server: Server | null }) {
         } finally {
             if (version === requestVersion.current) setLoading(false);
         }
+    };
+    const requestSend = async () => {
+        if (!input.trim() || loading || previewLoading || executing || historyLoading || clearingHistory || !server || !accepted ||
+            waitingForTemporarySsh || capturing || (capture && !captureReviewed)) return;
+        if (!local) { await handleSend(); return; }
+        const version = ++contextPreviewVersion.current;
+        setPreviewLoading(true);
+        try {
+            const preview = await previewDiagnoseContext(server.id, input.trim(), 'es', '2026-10-25', server,
+                !rdp ? useWorkspaceStore.getState().nativeSessions[server.id] : undefined, capture?.image,
+                { includeTerminalContext: true, includeConversation: true });
+            if (version !== contextPreviewVersion.current) return;
+            setContextPreview(preview);
+            setIncludeTerminalContext(preview.include_terminal_context);
+            setIncludeConversation(preview.include_conversation);
+            setShowContextPreview(true);
+        } catch (error) {
+            if (version !== contextPreviewVersion.current) return;
+            toast.error(error instanceof Error ? error.message : uiText('No se pudo revisar el contexto.'));
+        } finally { if (version === contextPreviewVersion.current) setPreviewLoading(false); }
+    };
+    const refreshContextPreview = async (terminal: boolean, conversation: boolean) => {
+        if (!server || !contextPreview) return;
+        const version = ++contextPreviewVersion.current;
+        setIncludeTerminalContext(terminal);
+        setIncludeConversation(conversation);
+        setPreviewLoading(true);
+        try {
+            const preview = await previewDiagnoseContext(server.id, input.trim(), 'es', '2026-10-25', server,
+                !rdp ? useWorkspaceStore.getState().nativeSessions[server.id] : undefined, capture?.image,
+                { includeTerminalContext: terminal, includeConversation: conversation });
+            if (version !== contextPreviewVersion.current) return;
+            setContextPreview(preview);
+            setIncludeTerminalContext(preview.include_terminal_context);
+            setIncludeConversation(preview.include_conversation);
+        } catch (error) {
+            if (version !== contextPreviewVersion.current) return;
+            toast.error(error instanceof Error ? error.message : uiText('No se pudo revisar el contexto.'));
+        } finally { if (version === contextPreviewVersion.current) setPreviewLoading(false); }
     };
 
     const handleRunCommand = async (cmd: string) => {
@@ -353,7 +411,7 @@ function ServerAssistant({ server }: { server: Server | null }) {
                         onKeyDown={e => {
                             if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault();
-                                handleSend();
+                                void requestSend();
                             }
                         }}
                     />
@@ -362,8 +420,8 @@ function ServerAssistant({ server }: { server: Server | null }) {
                            absolute bottom-2 right-2 p-1.5 rounded transition-all
                            ${input.trim() ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-[#333] text-gray-500 cursor-not-allowed'}
                        `}
-                        onClick={handleSend}
-                        disabled={loading || historyLoading || clearingHistory || !input.trim() || !server || !accepted || waitingForTemporarySsh || capturing || (!!capture && !captureReviewed)}
+                        onClick={() => void requestSend()}
+                        disabled={loading || previewLoading || historyLoading || clearingHistory || !input.trim() || !server || !accepted || waitingForTemporarySsh || capturing || (!!capture && !captureReviewed)}
                         aria-label="Enviar consulta a la IA"
                     >
                         <Send className="w-3.5 h-3.5" />
@@ -371,6 +429,63 @@ function ServerAssistant({ server }: { server: Server | null }) {
                 </div>
                 <div className="text-[11px] text-gray-600 mt-1 text-center">{uiText("La IA puede equivocarse. Revisa cada comando antes de ejecutarlo.")}</div>
             </div>
+            <Dialog open={showContextPreview} onOpenChange={setShowContextPreview}>
+                <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto bg-card text-card-foreground">
+                    <DialogTitle>{uiText("Revisa el contexto antes de enviarlo")}</DialogTitle>
+                    <DialogDescription>
+                        {contextPreview && `${contextPreview.target.hostname} · ${contextPreview.target.address} · ${contextPreview.provider} · ${contextPreview.model}`}
+                    </DialogDescription>
+                    {contextPreview && <div className="space-y-3 text-sm">
+                        <section className="rounded border p-3 space-y-2">
+                            <p className="font-medium">{uiText("Pregunta")}</p>
+                            <p className="whitespace-pre-wrap break-words">{contextPreview.query}</p>
+                            <p className="text-xs text-muted-foreground">{uiText("Datos del perfil enviados")}:</p>
+                            <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{JSON.stringify(contextPreview.server, null, 2)}</pre>
+                        </section>
+                        {!rdp && sshSession && <p className="text-xs text-muted-foreground">{uiText("Sesión SSH")}: {sshSession}</p>}
+                        {secretFindings.length > 0 && <section role="alert" className="rounded border border-amber-600 p-3 space-y-1 text-xs">
+                            <p className="font-medium">{uiText("Posibles secretos detectados")} · {secretFindings.length}</p>
+                            <ul className="list-disc pl-4">{secretFindings.map((f, i) => <li key={i}>{secretLabels[f.category]()} · {f.source} · {uiText("línea")} {f.line} · <code>{f.masked}</code></li>)}</ul>
+                            <p className="text-muted-foreground">{uiText("Es una detección local aproximada, no una garantía: puede omitir secretos. Revisa el contenido y excluye el registro o el historial si no quieres enviarlos.")}</p>
+                        </section>}
+                        {contextPreview.rdp_image_attached && <p className="rounded border p-3 text-xs">{uiText("Se adjuntará la captura RDP revisada que aparece en el panel.")}</p>}
+                        {contextPreview.evidence && <details className="rounded border p-3">
+                            <summary className="cursor-pointer">{uiText("Evidencia incluida")} · {contextPreview.evidence.source}</summary>
+                            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">{contextPreview.evidence.content}</pre>
+                        </details>}
+                        {!rdp && <section className="rounded border p-3 space-y-2">
+                            <label className="flex items-start gap-2"><input type="checkbox" checked={includeTerminalContext} disabled={previewLoading} onChange={event => void refreshContextPreview(event.target.checked, includeConversation)} />
+                                <span>{uiText("Incluir registro de terminal")} · {contextPreview.terminal_included_characters} / {contextPreview.terminal_total_characters} {uiText("caracteres")}{contextPreview.terminal_truncated ? ` · ${uiText("ventana parcial")}` : ''}</span></label>
+                            {includeTerminalContext && contextPreview.terminal_context !== null && <details>
+                                <summary className="cursor-pointer text-xs">{uiText("Ver registro exacto que se enviará")}</summary>
+                                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{contextPreview.terminal_context}</pre>
+                            </details>}
+                        </section>}
+                        <section className="rounded border p-3 space-y-2">
+                            <label className="flex items-start gap-2"><input type="checkbox" checked={includeConversation} disabled={previewLoading} onChange={event => void refreshContextPreview(includeTerminalContext, event.target.checked)} />
+                                <span>{uiText("Incluir historial de conversación")} · {contextPreview.conversation.length} {uiText("registros")}</span></label>
+                            {includeConversation && contextPreview.conversation.length > 0 && <details>
+                                <summary className="cursor-pointer text-xs">{uiText("Ver historial exacto que se enviará")}</summary>
+                                <div className="mt-2 max-h-60 overflow-auto space-y-2">{contextPreview.conversation.map((turn, index) =>
+                                    <div key={`${turn.created_at ?? index}-${index}`} className="rounded bg-muted p-2 text-xs">
+                                        <p className="font-medium">{turn.kind || uiText("Conversación")}</p>
+                                        {turn.query && <p className="mt-1 whitespace-pre-wrap break-words">{turn.query}</p>}
+                                        {turn.analysis && <p className="mt-1 whitespace-pre-wrap break-words">{turn.analysis}</p>}
+                                        {turn.command && <pre className="mt-1 whitespace-pre-wrap break-all">{turn.command}</pre>}
+                                    </div>)}</div>
+                            </details>}
+                        </section>
+                        <p className="text-xs text-muted-foreground">{uiText("Este contenido se enviará únicamente al confirmar. Puedes excluir el registro o el historial para esta consulta.")}</p>
+                        <div className="flex justify-end gap-2">
+                            <button onClick={() => setShowContextPreview(false)} className="rounded border px-3 py-2">{uiText("Cancelar")}</button>
+                            <button disabled={loading || previewLoading || contextPreview.include_terminal_context !== includeTerminalContext || contextPreview.include_conversation !== includeConversation || input.trim() !== contextPreview.query} onClick={() => {
+                                setShowContextPreview(false);
+                                void handleSend(includeTerminalContext, includeConversation, contextPreview.preview_token);
+                            }} className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-40">{previewLoading ? uiText("Revisando contexto…") : uiText("Enviar contexto a la IA")}</button>
+                        </div>
+                    </div>}
+                </DialogContent>
+            </Dialog>
             <Dialog open={showClearHistory} onOpenChange={setShowClearHistory}>
                 <DialogContent className="bg-card text-card-foreground">
                     <DialogTitle>{uiText("Limpiar chat de")}{" "}{server?.hostname}</DialogTitle>

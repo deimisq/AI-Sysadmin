@@ -60,6 +60,9 @@ jobs:
         shell: pwsh
         env:
           PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+          # Opcionales: sin estos secretos los artefactos quedan sin firmar.
+          AISYSADMIN_SIGN_PFX_BASE64: ${{ secrets.AISYSADMIN_SIGN_PFX_BASE64 }}
+          AISYSADMIN_SIGN_PFX_PASSWORD: ${{ secrets.AISYSADMIN_SIGN_PFX_PASSWORD }}
         run: ./scripts/package-windows.ps1 -Iscc $env:INNO_COMPILER -PackageVersion $env:PACKAGE_VERSION
       - name: Install WebView2 runtime for installation tests
         shell: pwsh
@@ -127,7 +130,7 @@ jobs:
           test "${#checksum_files[@]}" -eq 1
           asset_dir="$(dirname "${checksum_files[0]}")"
           (cd "$asset_dir" && sha256sum --check SHA256SUMS.txt)
-          printf 'Compilación automática de Windows x64.\n\nRama: `%s`\nCommit: `%s`\n\nDescargá el instalador `*-setup.exe` o el ZIP portable. Incluye el runtime .NET y requiere WebView2 Runtime. Esta compilación de prueba no está firmada.\n' "$SOURCE_REF" "$SOURCE_SHA" > release-notes.md
+          printf 'Compilación automática de Windows x64.\n\nRama: `%s`\nCommit: `%s`\n\nDescargá el instalador `*-setup.exe` o el ZIP portable. Incluye el runtime .NET y requiere WebView2 Runtime. La firma Authenticode solo existe si el mantenedor configuró un certificado; comprueba la firma del instalador antes de asumir que está firmado.\n' "$SOURCE_REF" "$SOURCE_SHA" > release-notes.md
           if [[ -f "$asset_dir/RELEASE_NOTES.md" ]]; then printf '\n' >> release-notes.md; cat "$asset_dir/RELEASE_NOTES.md" >> release-notes.md; fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then echo "Release already published; keeping immutable assets."; exit 0; fi
           release_flags=(--prerelease --latest=false)

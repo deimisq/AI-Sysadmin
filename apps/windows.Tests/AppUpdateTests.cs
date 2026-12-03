@@ -59,6 +59,15 @@ public sealed class AppUpdateTests : IDisposable
         File.WriteAllText(Directory.GetFiles(_directory,"*.exe")[0],"tampered");
         Assert.Throws<InvalidOperationException>(()=>updates.Restart());
     }
+    [Fact] public async Task RecoveryCopyMustRemainOutsideTheInstallationRoot()
+    {
+        var bytes=Encoding.ASCII.GetBytes("fixture");
+        using var updates=new AppUpdates(new Handler(request=>request.RequestUri!.AbsolutePath.EndsWith("/releases")
+            ? Releases(Convert.ToHexString(SHA256.HashData(bytes)))
+            : new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)}),_directory,()=>_directory);
+        await updates.CheckAsync(); await updates.DownloadAsync(); await updates.InstallAsync();
+        Assert.Throws<InvalidOperationException>(()=>updates.Restart());
+    }
     [Fact] public void InstallationRecognitionSupportsFlatAndLegacyButRejectsOtherLocations()
     {
         var root=Path.Combine(_directory,"installed");

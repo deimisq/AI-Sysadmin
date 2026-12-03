@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -25,6 +26,60 @@ public sealed class LocalAiService : IDisposable
         _terminalContext = contextReader;
         _client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
     }
+    private static bool Flag(JsonElement body, string name, bool fallback = true) =>
+        body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean() : fallback;
+    private static string PreviewToken(LocalConnectionStore.AiInvocation invocation, TerminalContextStore.Snapshot? terminal, string? screenshot)
+    {
+        var material = JsonSerializer.Serialize(new { invocation.Provider, invocation.BaseUrl, invocation.Model, invocation.Context, transcript = terminal?.Transcript, screenshot });
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+    }
+    private LocalConnectionStore.AiInvocation PrepareInvocation(JsonElement body, bool includeConversation)
+    {
+        LocalConnectionStore.AiEvidence? evidence = null;
+        if (body.TryGetProperty("evidence", out var selected) && selected.ValueKind != JsonValueKind.Null)
+            evidence = new(selected.GetProperty("content").GetString() ?? "", selected.GetProperty("source").GetString() ?? "manual", selected.GetProperty("captured_at").GetDateTimeOffset());
+        var reviewed = body.TryGetProperty("evidence_reviewed", out var review) && review.ValueKind == JsonValueKind.True;
+        LocalConnectionStore.ExpectedAiTarget? expected = null;
+        if (body.TryGetProperty("expected_target", out var expectedTarget))
+            expected = new(expectedTarget.GetProperty("address").GetString()!, expectedTarget.GetProperty("protocol").GetString()!, expectedTarget.GetProperty("port").GetInt32());
+        return _store.PrepareAiInvocation(body.GetProperty("server_id").GetInt32(), body.GetProperty("problem_description").GetString() ?? "",
+            evidence, reviewed, expected, includeConversation);
+    }
+    public async Task<JsonElement> PreviewAsync(JsonElement body)
+    {
+        var invocation = PrepareInvocation(body, Flag(body, "include_conversation"));
+        using var contextDocument = JsonDocument.Parse(invocation.Context);
+        var storedContext = contextDocument.RootElement;
+        var rdp = storedContext.TryGetProperty("server", out var destination) &&
+            destination.TryGetProperty("connection_protocol", out var protocol) && protocol.GetString() == "rdp";
+        var includeTerminal = Flag(body, "include_terminal_context") && !rdp;
+        string? screenshot = null;
+        if (body.TryGetProperty("rdp_image", out var image) && image.ValueKind != JsonValueKind.Null)
+        {
+            if (!rdp) throw new ArgumentException("La captura de escritorio solo se admite en destinos RDP.");
+            screenshot = RdpImage.Validate(image.GetString() ?? "", body.TryGetProperty("image_reviewed", out var imageReviewed) && imageReviewed.ValueKind == JsonValueKind.True);
+        }
+        var session = body.TryGetProperty("terminal_session_id", out var sessionElement) ? sessionElement.GetString() : null;
+        var terminal = includeTerminal && _terminalContext != null
+            ? await _terminalContext(invocation.ServerId, invocation.Fingerprint, session) : null;
+        return JsonSerializer.SerializeToElement(new {
+            provider = invocation.Provider, model = invocation.Model,
+            target = new { hostname = invocation.Hostname, address = invocation.Address },
+            server = storedContext.GetProperty("server").Clone(),
+            query = invocation.Query,
+            evidence = storedContext.GetProperty("evidence").Clone(),
+            conversation = storedContext.GetProperty("conversation").Clone(),
+            terminal_context = terminal?.Transcript,
+            terminal_total_characters = terminal?.TotalCharacters ?? 0,
+            terminal_included_characters = terminal?.IncludedCharacters ?? 0,
+            terminal_truncated = terminal?.Truncated ?? false,
+            include_terminal_context = includeTerminal,
+            include_conversation = Flag(body, "include_conversation"),
+            rdp_image_attached = screenshot != null,
+            preview_token = PreviewToken(invocation, terminal, screenshot)
+        });
+    }
     public async Task<JsonElement> DiagnoseAsync(JsonElement body)
     {
         if (!await _gate.WaitAsync(0)) throw new InvalidOperationException("Ya hay una consulta IA en curso. Espera su respuesta.");
@@ -33,16 +88,10 @@ public sealed class LocalAiService : IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             lock (_requestLock) { _activeRequest = timeout; _activeServer = body.GetProperty("server_id").GetInt32(); }
             // Snapshot fresh policy immediately before each request; never cache a key or consent.
-            LocalConnectionStore.AiEvidence? evidence = null;
-            if (body.TryGetProperty("evidence", out var selected) && selected.ValueKind != JsonValueKind.Null)
-                evidence = new LocalConnectionStore.AiEvidence(selected.GetProperty("content").GetString() ?? "", selected.GetProperty("source").GetString() ?? "manual", selected.GetProperty("captured_at").GetDateTimeOffset());
-            var reviewed = body.TryGetProperty("evidence_reviewed", out var review) && review.ValueKind == JsonValueKind.True;
-            LocalConnectionStore.ExpectedAiTarget? expected = null;
-            if (body.TryGetProperty("expected_target", out var expectedTarget))
-                expected = new(expectedTarget.GetProperty("address").GetString()!, expectedTarget.GetProperty("protocol").GetString()!, expectedTarget.GetProperty("port").GetInt32());
-            var invocation = _store.PrepareAiInvocation(body.GetProperty("server_id").GetInt32(), body.GetProperty("problem_description").GetString() ?? "", evidence, reviewed, expected);
+            var includeConversation = Flag(body, "include_conversation");
+            var includeTerminal = Flag(body, "include_terminal_context");
+            var invocation = PrepareInvocation(body, includeConversation);
             var session = body.TryGetProperty("terminal_session_id", out var sessionElement) ? sessionElement.GetString() : null;
-            if (!body.TryGetProperty("continuation", out var isFollowup) || isFollowup.ValueKind != JsonValueKind.True) BeginUserTurn?.Invoke(invocation.ServerId, session);
             using var contextDocument = JsonDocument.Parse(invocation.Context);
             var storedContext = contextDocument.RootElement;
             var rdp = storedContext.TryGetProperty("server", out var destination) && destination.TryGetProperty("connection_protocol", out var protocol) && protocol.GetString() == "rdp";
@@ -52,7 +101,11 @@ public sealed class LocalAiService : IDisposable
                 screenshot = RdpImage.Validate(image.GetString() ?? "", body.TryGetProperty("image_reviewed", out var imageReviewed) && imageReviewed.ValueKind == JsonValueKind.True);
             }
             // RDP has no PTY transcript: never reuse an SSH journal as desktop evidence.
-            var terminal = rdp || _terminalContext == null ? null : await _terminalContext(invocation.ServerId, invocation.Fingerprint, session);
+            var terminal = rdp || !includeTerminal || _terminalContext == null ? null : await _terminalContext(invocation.ServerId, invocation.Fingerprint, session);
+            if (body.TryGetProperty("context_preview_token", out var previewToken) &&
+                !string.Equals(previewToken.GetString(), PreviewToken(invocation, terminal, screenshot), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("El contexto cambió desde la vista previa. Revísalo nuevamente antes de enviarlo.");
+            if (!body.TryGetProperty("continuation", out var isFollowup) || isFollowup.ValueKind != JsonValueKind.True) BeginUserTurn?.Invoke(invocation.ServerId, session);
             var metadata = storedContext.EnumerateObject().Where(item => item.Name is not ("query" or "conversation")).ToDictionary(item => item.Name, item => item.Value);
             var capturedAt = DateTimeOffset.UtcNow;
             var context = JsonSerializer.Serialize(new { context = metadata, terminal_context = terminal, captured_at = capturedAt });

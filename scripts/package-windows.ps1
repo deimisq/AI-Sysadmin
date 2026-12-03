@@ -14,6 +14,29 @@ $project = Join-Path $projectRoot 'apps/windows/AiSysadmin.csproj'
 $desktopVersion = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if ($PackageVersion) { $desktopVersion = $PackageVersion }
 if ($desktopVersion -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw 'Version de escritorio invalida.' }
+# Firma Authenticode opcional: solo si el mantenedor define AISYSADMIN_SIGN_PFX_BASE64 y AISYSADMIN_SIGN_PFX_PASSWORD.
+$signPfx = $null
+function Invoke-OptionalSigning([string[]]$Files) {
+    if (-not $env:AISYSADMIN_SIGN_PFX_BASE64 -or -not $env:AISYSADMIN_SIGN_PFX_PASSWORD) {
+        Write-Output 'Firma Authenticode omitida: no hay certificado configurado. Los artefactos quedan sin firmar.'
+        return
+    }
+    $tool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '[\\/]x64[\\/]' } | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $tool) { throw 'Hay certificado configurado pero no se encontro signtool.exe.' }
+    if (-not $script:signPfx) {
+        $script:signPfx = Join-Path ([IO.Path]::GetTempPath()) ("aisysadmin-sign-$([Guid]::NewGuid().ToString('N')).pfx")
+        [IO.File]::WriteAllBytes($script:signPfx, [Convert]::FromBase64String($env:AISYSADMIN_SIGN_PFX_BASE64))
+    }
+    $timestamp = if ($env:AISYSADMIN_SIGN_TIMESTAMP_URL) { $env:AISYSADMIN_SIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+    foreach ($file in $Files) {
+        & $tool.FullName sign /fd SHA256 /tr $timestamp /td SHA256 /f $script:signPfx /p $env:AISYSADMIN_SIGN_PFX_PASSWORD $file | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "signtool fallo al firmar $(Split-Path -Leaf $file)." }
+        $status = (Get-AuthenticodeSignature -LiteralPath $file).Status
+        if ($status -ne 'Valid') { throw "Firma invalida en $(Split-Path -Leaf $file): $status" }
+        Write-Output "Firmado y verificado: $(Split-Path -Leaf $file)"
+    }
+}
 $buildId = [Guid]::NewGuid().ToString('N')
 $stage = Join-Path $projectRoot "dist/windows/staging/$buildId"
 $publish = Join-Path $stage 'app'
@@ -44,6 +67,8 @@ foreach ($required in @('AiSysadmin.exe','AiSysadmin.dll','coreclr.dll','hostfxr
 if (-not (Get-ChildItem $publish -Filter 'WebView2Loader.dll' -Recurse)) { throw 'Falta WebView2Loader.dll.' }
 $runtimeConfig = Get-Content (Join-Path $publish 'AiSysadmin.runtimeconfig.json') -Raw | ConvertFrom-Json
 if (-not $runtimeConfig.runtimeOptions.includedFrameworks) { throw 'El paquete no incluye su runtime.' }
+try {
+Invoke-OptionalSigning @((Join-Path $publish 'AiSysadmin.exe'))
 Copy-Item (Join-Path $projectRoot 'apps/windows/installer/install-notes.txt') (Join-Path $publish 'LEEME.txt')
 Copy-Item (Join-Path $projectRoot 'LICENSE') (Join-Path $publish 'LICENSE-PROJECT.txt')
 Copy-Item (Join-Path $projectRoot 'NOTICE') (Join-Path $publish 'NOTICE')
@@ -83,7 +108,9 @@ Compress-Archive -Path (Join-Path $publish '*') -DestinationPath $zip -Compressi
 if (-not $SkipInstaller) {
     & $Iscc '/Q' "/DPublishDir=$publish" "/DOutputDir=$output" "/DAppVersion=$desktopVersion" (Join-Path $projectRoot 'apps/windows/installer/Windows.iss')
     if ($LASTEXITCODE -ne 0) { throw 'La compilacion del instalador fallo. El ZIP portable ya esta disponible.' }
+    Invoke-OptionalSigning @($installer)
 }
+} finally { if ($signPfx -and (Test-Path -LiteralPath $signPfx)) { Remove-Item -LiteralPath $signPfx -Force } }
 Get-ChildItem $output -File | Where-Object { $_.Extension -in '.zip','.exe' } | Sort-Object Name | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.Name
 } | Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding ASCII

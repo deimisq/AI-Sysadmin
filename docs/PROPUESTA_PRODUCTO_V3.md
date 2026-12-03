@@ -1,5 +1,7 @@
 # Propuesta V3: producto, arquitectura y comercialización
 
+> Nota histórica: este documento describe la etapa .NET 8; el cliente vigente apunta a `net10.0-windows` (ver `global.json` y `apps/windows/AiSysadmin.csproj`).
+
 **Fecha de investigación:** 24 de octubre de 2026. **Estado:** propuesta; las prestaciones futuras no están implementadas por este documento.
 
 ## 1. Recomendación ejecutiva

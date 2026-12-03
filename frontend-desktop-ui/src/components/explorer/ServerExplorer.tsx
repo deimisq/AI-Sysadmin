@@ -1,9 +1,11 @@
 import { uiText, uiFormat } from '../../lib/ui-language';
 import { useEffect, useState, useMemo, useRef } from 'react';
-import { Search, ChevronDown, ChevronRight, RotateCw, MoreVertical, Terminal, MessageSquare, Pencil, Trash2, Plus, Folder } from 'lucide-react';
+import { Search, ChevronDown, ChevronRight, RotateCw, MoreVertical, Terminal, MessageSquare, Pencil, Trash2, Plus, Folder, Upload, Star } from 'lucide-react';
 import { emptyFolderLayout, readFolderLayout, removeFolder, folderPath, type FolderLayout, type ConnectionFolder } from '../../lib/connection-folders';
+import { emptyConnectionActivity, readConnectionActivity, rememberConnection, toggleFavorite, type ConnectionActivity } from '../../lib/connection-activity';
+import { parseSshConfig, type SshConfigEntry } from '../../lib/ssh-config';
 import { isLocalWorkspace } from '../../lib/workspace-mode';
-import { api, fetchServers, fetchGroups, fetchCurrentUser, deleteServer, type Server } from '../../lib/api';
+import { api, fetchServers, fetchGroups, fetchCurrentUser, deleteServer, createServer, type Server } from '../../lib/api';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { ServerFormDialog } from '../servers/ServerFormDialog';
 import { GroupManagement } from '@/components/admin/group-management';
@@ -20,6 +22,27 @@ import { toast } from 'sonner';
 import { OSIcon } from '../os-icon';
 import { connectionPresentation } from '../../lib/connection-presentation';
 
+function translateSshImportMessage(message: string) {
+    const line = message.match(/^Línea (\d+): (.*)$/);
+    if (line) {
+        const directive = line[2].match(/^(?:([A-Za-z]+) sin valor; se ignoró|([A-Za-z]+) fuera de un bloque Host; se ignoró|prevalece el valor global anterior de ([A-Za-z]+)|se conservó el primer valor de ([A-Za-z]+)|solo se usó el primer valor de ([A-Za-z]+))\.$/);
+        if (directive) {
+            const name = directive.slice(1).find(Boolean)!;
+            if (line[2].includes('sin valor')) return uiFormat("Línea {0}: {1} sin valor; se ignoró.", line[1], name);
+            if (line[2].includes('fuera de un bloque')) return uiFormat("Línea {0}: {1} fuera de un bloque Host; se ignoró.", line[1], name);
+            if (line[2].includes('prevalece')) return uiFormat("Línea {0}: prevalece el valor global anterior de {1}.", line[1], name);
+            if (line[2].includes('se conservó')) return uiFormat("Línea {0}: se conservó el primer valor de {1}.", line[1], name);
+            return uiFormat("Línea {0}: solo se usó el primer valor de {1}.", line[1], name);
+        }
+        return uiFormat("Línea {0}: {1}", line[1], uiText(line[2]));
+    }
+    const unsupported = message.match(/^Directiva no admitida ignorada: (.+)\.$/);
+    if (unsupported) return uiFormat("Directiva no admitida ignorada: {0}.", unsupported[1]);
+    const duplicate = message.match(/^Alias Host duplicado ignorado: (.+)\.$/);
+    if (duplicate) return uiFormat("Alias Host duplicado ignorado: {0}.", duplicate[1]);
+    return uiText(message);
+}
+
 export function ServerExplorer() {
     const local = isLocalWorkspace();
     const [servers, setServers] = useState<Server[]>([]);
@@ -33,11 +56,39 @@ export function ServerExplorer() {
     const [folderForm, setFolderForm] = useState<{ id?: string; parentId: string | null; name: string } | null>(null);
     const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
     const [deletingServer, setDeletingServer] = useState<Server | null>(null);
+    const [activity, setActivity] = useState<ConnectionActivity>(emptyConnectionActivity);
+    const activityRef = useRef(activity);
+    const [sshImport, setSshImport] = useState<{ fileName: string; entries: SshConfigEntry[]; warnings: string[] } | null>(null);
+    const [selectedImport, setSelectedImport] = useState<string[]>([]);
+    const [importErrors, setImportErrors] = useState<string[]>([]);
+    const [importing, setImporting] = useState(false);
+    const sshConfigInput = useRef<HTMLInputElement>(null);
     const layoutKey = currentUser ? `connection-folders:v1:${local ? 'device' : currentUser.organization_id ?? 'personal'}:${currentUser.id}` : null;
+    const activityKey = local ? 'connection-activity:v1:device' :
+        currentUser ? `connection-activity:v1:${currentUser.organization_id ?? 'personal'}:${currentUser.id}` : null;
     const folderRevision = useRef(0);
     const folderSaving = useRef(false);
     const folderReady = useRef(false);
     const folderLoadVersion = useRef(0);
+    useEffect(() => {
+        if (!activityKey) return;
+        try {
+            const next = readConnectionActivity(localStorage.getItem(activityKey), new Set(servers.map(server => String(server.id))));
+            activityRef.current = next;
+            setActivity(next);
+        } catch {
+            activityRef.current = emptyConnectionActivity();
+            setActivity(activityRef.current);
+            toast.error(uiText('No se pudo leer favoritos y conexiones recientes.'));
+        }
+    }, [activityKey, servers, local]);
+    const persistActivity = (next: ConnectionActivity) => {
+        activityRef.current = next;
+        setActivity(next);
+        if (!activityKey) return;
+        try { localStorage.setItem(activityKey, JSON.stringify(next)); }
+        catch { toast.error(uiText('No se pudo guardar favoritos y conexiones recientes.')); }
+    };
     useEffect(() => {
         if (!layoutKey) return;
         let active = true;
@@ -86,6 +137,23 @@ export function ServerExplorer() {
     const { explorerAction, requestExplorerAction, activeTabId, tabs } = useWorkspaceStore();
     const searchInput = useRef<HTMLInputElement>(null);
     const selectedServer = tabs.find(tab => tab.id === activeTabId)?.serverId;
+    const matchesSearch = (server: Server) => !searchTerm ||
+        `${server.hostname} ${server.ip_address}`.toLowerCase().includes(searchTerm.toLowerCase());
+    const favoriteServers = servers.filter(server => activity.favorites.includes(String(server.id)) && matchesSearch(server));
+    const recentServers = activity.recent.map(id => servers.find(server => String(server.id) === id))
+        .filter((server): server is Server => !!server && matchesSearch(server));
+    // Ctrl+Alt+F: favorito de la conexión activa (mismo patrón Ctrl+Alt que DesktopLayout; xterm no lo usa).
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (!e.ctrlKey || !e.altKey || e.shiftKey || e.repeat || e.key.toLowerCase() !== 'f') return;
+            const id = selectedServer == null ? '' : String(selectedServer);
+            if (!id || !servers.some(server => String(server.id) === id)) return;
+            e.preventDefault();
+            persistActivity(toggleFavorite(activityRef.current, id));
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
     useEffect(() => {
         if (!explorerAction || loading || error) return;
         if (explorerAction === 'add-server') { setCreationFolderId(null); setEditingServer(null); setFormOpen(true); }
@@ -171,6 +239,7 @@ export function ServerExplorer() {
     // Handlers
     const handleConnect = (server: Server) => {
         console.log('[ServerExplorer] handleConnect triggered for:', server.hostname);
+        persistActivity(rememberConnection(activityRef.current, String(server.id)));
         openTab({
             type: 'terminal',
             title: server.hostname,
@@ -203,6 +272,68 @@ export function ServerExplorer() {
             }
         }
     };
+    const connectionIdentity = (address: string, port: number, username: string) =>
+        `${address.trim().toLowerCase()}|${port}|${username.trim().toLowerCase()}`;
+    const isDuplicateSshEntry = (entry: SshConfigEntry, existing = servers) => existing.some(server =>
+        connectionPresentation(server).protocol === 'ssh' &&
+        connectionIdentity(server.ip_address, server.ssh_port || 22, server.ssh_username || '') ===
+        connectionIdentity(entry.hostName, entry.port, entry.user));
+    const readSshConfig = async (file?: File) => {
+        if (!file) return;
+        if (file.size > 1024 * 1024) { toast.error(uiText('El archivo de configuración supera el límite de 1 MiB.')); return; }
+        try {
+            const parsed = parseSshConfig(await file.text());
+            setSshImport({ fileName: file.name, entries: parsed.entries, warnings: parsed.warnings });
+            setImportErrors([]);
+            setSelectedImport(parsed.entries.flatMap((entry, index) =>
+                !entry.error && !isDuplicateSshEntry(entry) ? [`${entry.alias}:${index}`] : []));
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : uiText('No se pudo leer la configuración SSH.'));
+        } finally {
+            if (sshConfigInput.current) sshConfigInput.current.value = '';
+        }
+    };
+    const importSshEntries = async () => {
+        if (!sshImport || importing) return;
+        const selected = new Set(selectedImport);
+        const existing = new Set(servers.map(server =>
+            connectionIdentity(server.ip_address, server.ssh_port || 22, server.ssh_username || '')));
+        const failures: string[] = [];
+        let created = 0;
+        setImporting(true);
+        try {
+            for (const [index, entry] of sshImport.entries.entries()) {
+                if (!selected.has(`${entry.alias}:${index}`) || entry.error) continue;
+                const identity = connectionIdentity(entry.hostName, entry.port, entry.user);
+                if (existing.has(identity)) {
+                    failures.push(`${entry.alias}: ${uiText('La conexión ya existe y no se reemplazó.')}`);
+                    continue;
+                }
+                try {
+                    const saved = await createServer({
+                        hostname: entry.alias, ip_address: entry.hostName, description: 'Importada desde ssh_config',
+                        os_info: '', ssh_username: entry.user, ...(entry.identityFile ? { ssh_key_path: entry.identityFile } : {}),
+                        ssh_port: entry.port, connection_protocol: 'ssh',
+                    });
+                    existing.add(identity);
+                    setServers(previous => [...previous, saved]);
+                    setSelectedImport(previous => previous.filter(key => key !== `${entry.alias}:${index}`));
+                    created++;
+                } catch (error) {
+                    failures.push(`${entry.alias}: ${error instanceof Error ? error.message : uiText('Error al guardar la conexión.')}`);
+                }
+            }
+            setImportErrors(failures);
+            if (created > 0) window.dispatchEvent(new Event('connection-inventory-changed'));
+            if (failures.length === 0) {
+                toast.success(uiFormat("Se importaron {0} conexiones SSH.", created));
+                setSshImport(null);
+                loadData();
+            } else {
+                toast.warning(uiFormat("Se importaron {0} conexiones; {1} requieren revisión.", created, failures.length));
+            }
+        } finally { setImporting(false); }
+    };
 
     const handleAddServer = () => {
         setCreationFolderId(null);
@@ -214,6 +345,8 @@ export function ServerExplorer() {
         <ServerItem key={server.id} server={server} onConnect={() => handleConnect(server)}
             selected={selectedServer === String(server.id)}
             onChat={() => handleChat(server)} onEdit={() => handleEdit(server)} onDelete={() => handleDelete(server)}
+            favorite={activity.favorites.includes(String(server.id))}
+            onToggleFavorite={() => persistActivity(toggleFavorite(activityRef.current, String(server.id)))}
             folders={layout.folders} folderId={layout.assignments[server.id] || ''}
             onMove={folderId => {
                 const assignments = { ...layout.assignments };
@@ -267,6 +400,14 @@ export function ServerExplorer() {
                     <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">{uiText("CONEXIONES")}</div>
                     <div className="flex gap-1">
                         <button onClick={() => addFolder()} disabled={!layoutKey} aria-label="Crear carpeta local" title="Crear carpeta local" className="hover:bg-[#333] p-1 rounded disabled:opacity-30"><Folder className="w-3.5 h-3.5" /></button>
+                        {local && <>
+                            <input ref={sshConfigInput} type="file" accept=".sshconfig,.conf,.txt,text/plain" className="hidden"
+                                aria-label={uiText("Seleccionar archivo de configuración SSH")} onChange={event => void readSshConfig(event.target.files?.[0])} />
+                            <button onClick={() => sshConfigInput.current?.click()} title={uiText("Importar SSH config")}
+                                aria-label={uiText("Importar SSH config")} className="hover:bg-[#333] p-1 rounded text-gray-400 hover:text-white">
+                                <Upload className="w-3.5 h-3.5" />
+                            </button>
+                        </>}
                         <button onClick={handleAddServer} title={uiText("Agregar Servidor")} className="hover:bg-[#333] p-1 rounded text-gray-400 hover:text-white">
                             <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -295,6 +436,18 @@ export function ServerExplorer() {
             {/* Tree View */}
             <div className="flex-1 overflow-y-auto p-1 font-sans">
 
+                {favoriteServers.length > 0 &&
+                    <CollapsibleGroup expansionKey={`${activityKey ?? 'connections'}:favorites`} title={uiText("Favoritos")}
+                        count={favoriteServers.length}
+                        defaultOpen forceOpen={!!searchTerm}>
+                        {favoriteServers.map(renderServer)}
+                    </CollapsibleGroup>}
+                {recentServers.length > 0 &&
+                    <CollapsibleGroup expansionKey={`${activityKey ?? 'connections'}:recent`} title={uiText("Recientes")}
+                        count={recentServers.length}
+                        defaultOpen forceOpen={!!searchTerm}>
+                        {recentServers.map(renderServer)}
+                    </CollapsibleGroup>}
                 {layout.folders.filter(f => f.parentId === null).map(f => renderFolder(f))}
                 {/* Render Groups */}
                 {groups.map(group => {
@@ -370,6 +523,39 @@ export function ServerExplorer() {
                     <div className="flex justify-end gap-2"><button onClick={() => setDeletingFolder(null)} className="px-3 py-2 rounded border border-border">{uiText("Cancelar")}</button><button onClick={() => { if (deletingFolder) saveLayout(removeFolder(layout, deletingFolder)); setDeletingFolder(null); }} className="px-3 py-2 rounded bg-red-700 text-white">{uiText("Eliminar carpeta")}</button></div>
                 </DialogContent>
             </Dialog>
+            <Dialog open={!!sshImport} onOpenChange={open => { if (!open && !importing) { setSshImport(null); setImportErrors([]); } }}>
+                <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto bg-card text-card-foreground">
+                    <DialogTitle>{uiText("Revisar configuración SSH")}</DialogTitle>
+                    <DialogDescription>{sshImport?.fileName} · {uiText("Selecciona las conexiones nuevas que quieres agregar.")}</DialogDescription>
+                    <p className="text-xs text-muted-foreground">{uiText("No se ejecutan comandos ni se abren conexiones. Include, Match, patrones comodín y directivas no admitidas se ignoran. No se copian claves privadas ni contraseñas; solo se puede guardar una ruta IdentityFile absoluta admitida.")}</p>
+                    {sshImport?.warnings.map((warning, index) => <p key={`warning-${index}`} className="text-xs text-amber-300">{translateSshImportMessage(warning)}</p>)}
+                    <div className="max-h-72 overflow-auto space-y-2">
+                        {sshImport?.entries.map((entry, index) => {
+                            const key = `${entry.alias}:${index}`;
+                            const duplicate = isDuplicateSshEntry(entry);
+                            return <label key={key} className="flex gap-2 rounded border border-border p-2 text-sm">
+                                <input type="checkbox" checked={selectedImport.includes(key)} disabled={importing || !!entry.error || duplicate}
+                                    onChange={event => setSelectedImport(previous => event.target.checked
+                                        ? [...previous, key] : previous.filter(item => item !== key))} />
+                                <span className="min-w-0">
+                                    <span className="block font-medium">{entry.alias} → {entry.hostName}:{entry.port}</span>
+                                    <span className="block text-xs text-muted-foreground">{entry.user || uiText("Usuario no especificado")}{entry.identityFile ? ` · ${entry.identityFile}` : ''}</span>
+                                    {duplicate && <span className="block text-xs text-amber-300">{uiText("Ya existe una conexión SSH con este destino, puerto y usuario; no se reemplazará.")}</span>}
+                                    {entry.error && <span className="block text-xs text-red-300">{translateSshImportMessage(entry.error)}</span>}
+                                    {entry.warnings.map((warning, warningIndex) => <span key={warningIndex} className="block text-xs text-amber-300">{translateSshImportMessage(warning)}</span>)}
+                                </span>
+                            </label>;
+                        })}
+                        {sshImport?.entries.length === 0 && <p className="text-sm text-muted-foreground">{uiText("No se encontraron conexiones SSH importables.")}</p>}
+                    </div>
+                    {importErrors.map((message, index) => <p key={`error-${index}`} role="alert" className="text-xs text-red-300">{message}</p>)}
+                    <div className="flex justify-end gap-2">
+                        <button disabled={importing} onClick={() => { setSshImport(null); setImportErrors([]); }} className="rounded border px-3 py-2">{uiText("Cancelar")}</button>
+                        <button disabled={importing || selectedImport.length === 0} onClick={() => void importSshEntries()}
+                            className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-40">{importing ? uiText("Importando conexiones…") : uiText("Agregar conexiones")}</button>
+                    </div>
+                </DialogContent>
+            </Dialog>
             <ServerFormDialog
                 open={formOpen}
                 onOpenChange={(v) => {
@@ -432,6 +618,8 @@ function CollapsibleGroup({ title, count, children, expansionKey, defaultOpen = 
 interface ServerItemProps {
     selected: boolean;
     server: Server;
+    favorite: boolean;
+    onToggleFavorite: () => void;
     onConnect: () => void;
     onChat: () => void;
     onEdit: () => void;
@@ -441,7 +629,7 @@ interface ServerItemProps {
     onMove: (folderId: string) => void;
 }
 
-function ServerItem({ server, selected, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove }: ServerItemProps) {
+function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove }: ServerItemProps) {
     const connection = connectionPresentation(server);
     return (
         <div
@@ -467,6 +655,8 @@ function ServerItem({ server, selected, onConnect, onChat, onEdit, onDelete, fol
                             {folders.map(f => <option key={f.id} value={f.id}>{folderPath(folders, f.id)}</option>)}
                         </select>
                     </label>
+                    <DropdownMenuItem onClick={onToggleFavorite} title={uiText("Conexión activa: Ctrl+Alt+F")} className="hover:bg-[#333] focus:bg-[#333] cursor-pointer py-1.5">
+                        <Star className={`mr-2 h-3.5 w-3.5 ${favorite ? 'fill-yellow-400 text-yellow-400' : ''}`} />{favorite ? uiText("Quitar de favoritos") : uiText("Agregar a favoritos")}</DropdownMenuItem>
                     <DropdownMenuItem onClick={onConnect} className="hover:bg-[#094771] hover:text-white cursor-pointer py-1.5 focus:bg-[#094771] focus:text-white">
                         <Terminal className="mr-2 h-3.5 w-3.5" />{uiText("Abrir conexión")}</DropdownMenuItem>
                     <DropdownMenuItem onClick={onChat} className="hover:bg-[#333] focus:bg-[#333] cursor-pointer py-1.5">

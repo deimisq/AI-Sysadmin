@@ -20,6 +20,7 @@ class ApiClient {
     async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
         if (isLocalWorkspace()) {
             if (endpoint === '/agent/diagnose') return sendCommand<T>('local_ai_diagnose', JSON.parse(String(options.body)));
+            if (endpoint === '/agent/context-preview') return sendCommand<T>('local_ai_preview', JSON.parse(String(options.body)));
             return sendCommand<T>('local_request', {
                 method: options.method || 'GET', endpoint,
                 ...(options.body ? { body: JSON.parse(String(options.body)) } : {}),
@@ -152,20 +153,63 @@ export interface DiagnosisResponse {
     };
 }
 
-export const diagnoseProblem = (serverId: number | string, problem: string, language: string = "es", contextConsentVersion?: string, selectedEvidence?: import('./ai-evidence').AiEvidence, expectedServer?: Server, terminalSessionId?: string, continuation = false, reviewedRdpImage?: string) => {
+export interface AiContextSelection {
+    includeTerminalContext?: boolean;
+    includeConversation?: boolean;
+    previewToken?: string;
+}
+
+const diagnosisBody = (serverId: number | string, problem: string, language: string, contextConsentVersion: string | undefined,
+    selectedEvidence: import('./ai-evidence').AiEvidence | undefined, expectedServer: Server | undefined, terminalSessionId: string | undefined,
+    continuation: boolean, reviewedRdpImage: string | undefined, contextSelection?: AiContextSelection) => {
     const protocol = expectedServer?.connection_protocol || (expectedServer?.os_info.toLowerCase().includes('windows') ? 'rdp' : 'ssh');
-    return api.post<DiagnosisResponse>('/agent/diagnose', {
+    return {
         server_id: Number(serverId),
         problem_description: problem,
         language,
         context_consent_version: contextConsentVersion,
+        ...(contextSelection ? {
+            include_terminal_context: contextSelection.includeTerminalContext ?? true,
+            include_conversation: contextSelection.includeConversation ?? true,
+            ...(contextSelection.previewToken ? { context_preview_token: contextSelection.previewToken } : {}),
+        } : {}),
         ...(continuation ? { continuation: true } : {}),
         ...(reviewedRdpImage ? { rdp_image: reviewedRdpImage, image_reviewed: true } : {}),
         ...(selectedEvidence ? { evidence: selectedEvidence, evidence_reviewed: true } : {}),
         ...(terminalSessionId ? { terminal_session_id: terminalSessionId } : {}),
         ...(expectedServer ? { expected_target: { address: expectedServer.ip_address, protocol, port: protocol === 'rdp' ? expectedServer.rdp_port || 3389 : expectedServer.ssh_port || 22 } } : {}),
-    });
+    };
 };
+
+export const diagnoseProblem = (serverId: number | string, problem: string, language: string = "es", contextConsentVersion?: string,
+    selectedEvidence?: import('./ai-evidence').AiEvidence, expectedServer?: Server, terminalSessionId?: string, continuation = false,
+    reviewedRdpImage?: string, contextSelection?: AiContextSelection) =>
+    api.post<DiagnosisResponse>('/agent/diagnose', diagnosisBody(serverId, problem, language, contextConsentVersion,
+        selectedEvidence, expectedServer, terminalSessionId, continuation, reviewedRdpImage, contextSelection));
+
+export interface AiContextPreview {
+    provider: string;
+    model: string;
+    target: { hostname: string; address: string };
+    server: Record<string, unknown>;
+    query: string;
+    evidence: import('./ai-evidence').AiEvidence | null;
+    conversation: { created_at?: string; query?: string; analysis?: string; command?: string | null; kind?: string }[];
+    terminal_context: string | null;
+    terminal_total_characters: number;
+    terminal_included_characters: number;
+    terminal_truncated: boolean;
+    include_terminal_context: boolean;
+    include_conversation: boolean;
+    rdp_image_attached: boolean;
+    preview_token: string;
+}
+
+export const previewDiagnoseContext = (serverId: number | string, problem: string, language = "es", contextConsentVersion?: string,
+    expectedServer?: Server, terminalSessionId?: string, reviewedRdpImage?: string, contextSelection?: Pick<AiContextSelection, 'includeTerminalContext' | 'includeConversation'>) =>
+    api.post<AiContextPreview>('/agent/context-preview', diagnosisBody(serverId, problem, language, contextConsentVersion,
+        undefined, expectedServer, terminalSessionId, false, reviewedRdpImage,
+        { includeTerminalContext: contextSelection?.includeTerminalContext ?? true, includeConversation: contextSelection?.includeConversation ?? true }));
 
 // Update executeCommand to use correct global endpoint
 export const executeCommand = async (serverId: number | string, command: string) => {

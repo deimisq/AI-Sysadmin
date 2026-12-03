@@ -64,6 +64,7 @@ namespace AiSysadminDesktop
             _startupTimeout.Tick += (_,_) => ShowStartupError("UI_START_TIMEOUT");
             InitializeRdpControl();
             RestoreWindowPresentation();
+            System.Windows.Application.Current.SessionEnding += (_, _) => _sessionEnding = true;
             
             // Iniciar WebView
             _ = InitializeAsync();
@@ -357,7 +358,7 @@ namespace AiSysadminDesktop
                             if (!_closing) MainWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { requestId, result }));
                             return;
                         }
-                        else if (type == "APP_INFO" || type is "OPEN_SENTRAIT" or "OPEN_SPONSORS" or "UPDATE_STATUS" or "UPDATE_TOKEN" or "UPDATE_CHECK" or "UPDATE_DOWNLOAD" or "UPDATE_INSTALL" or "UPDATE_RESTART")
+                        else if (type == "APP_INFO" || type is "OPEN_SENTRAIT" or "OPEN_SPONSORS" or "UPDATE_STATUS" or "UPDATE_TOKEN" or "UPDATE_CHECK" or "UPDATE_DOWNLOAD" or "UPDATE_INSTALL" or "UPDATE_AUTO")
                         {
                             var result = await HandleUpdateAsync(type,root.GetProperty("payload"));
                             if(!_closing) MainWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { requestId, result }));

@@ -37,8 +37,8 @@ public sealed class AppUpdateTests : IDisposable
         await updates.DownloadAsync(); Assert.Equal(2,calls); Assert.Equal("downloaded",State(updates).GetProperty("state").GetString());
         var file=Assert.Single(Directory.GetFiles(_directory,"*.exe")); File.WriteAllText(file,"tampered");
         // Development/portable instance must never install over the registered user app.
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>updates.InstallAsync());
-        Assert.Equal("error",State(updates).GetProperty("state").GetString());
+        Assert.Throws<InvalidOperationException>(()=>updates.Apply(true));
+        Assert.Equal("downloaded",State(updates).GetProperty("state").GetString());
     }
     [Fact] public async Task RejectsCorruptDownloadWithoutKeepingAnExecutable()
     {
@@ -46,18 +46,17 @@ public sealed class AppUpdateTests : IDisposable
         await updates.CheckAsync(); await Assert.ThrowsAsync<InvalidOperationException>(()=>updates.DownloadAsync());
         Assert.Empty(Directory.GetFiles(_directory,"*.exe"));
     }
-    [Fact] public async Task PreparingInstallationDoesNotExecuteInstallerOrReplaceFiles()
+    [Fact] public async Task CorruptPendingUpdateIsDiscardedAndNeverExecuted()
     {
         var bytes=Encoding.ASCII.GetBytes("fixture");
         var root=Path.Combine(_directory,"synthetic-installed");
         using var updates=new AppUpdates(new Handler(request=>request.RequestUri!.AbsolutePath.EndsWith("/releases") ? Releases(Convert.ToHexString(SHA256.HashData(bytes))) : new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)}),_directory,()=>root);
-        await updates.CheckAsync(); await updates.DownloadAsync(); await updates.InstallAsync();
-        Assert.Equal("restart",State(updates).GetProperty("state").GetString());
-        Assert.False(Directory.Exists(root));
-        // This is deliberately not an executable: preparation must not launch it.
-        Assert.Single(Directory.GetFiles(_directory,"*.exe"));
+        await updates.CheckAsync(); await updates.DownloadAsync();
         File.WriteAllText(Directory.GetFiles(_directory,"*.exe")[0],"tampered");
-        Assert.Throws<InvalidOperationException>(()=>updates.Restart());
+        updates.TryApplyOnExit();
+        Assert.Equal("error",State(updates).GetProperty("state").GetString());
+        Assert.Empty(Directory.GetFiles(_directory,"*.exe"));
+        Assert.False(Directory.Exists(root));
     }
     [Fact] public async Task RecoveryCopyMustRemainOutsideTheInstallationRoot()
     {
@@ -65,8 +64,41 @@ public sealed class AppUpdateTests : IDisposable
         using var updates=new AppUpdates(new Handler(request=>request.RequestUri!.AbsolutePath.EndsWith("/releases")
             ? Releases(Convert.ToHexString(SHA256.HashData(bytes)))
             : new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)}),_directory,()=>_directory);
-        await updates.CheckAsync(); await updates.DownloadAsync(); await updates.InstallAsync();
-        Assert.Throws<InvalidOperationException>(()=>updates.Restart());
+        await updates.CheckAsync(); await updates.DownloadAsync();
+        Assert.Throws<InvalidOperationException>(()=>updates.Apply(false));
+    }
+    [Theory]
+    [InlineData(null,false)] [InlineData("",false)] [InlineData("{broken",false)] [InlineData("[]",false)]
+    [InlineData("{\"auto_download\":\"true\"}",false)] [InlineData("{\"auto_download\":false}",false)] [InlineData("{\"auto_download\":true}",true)]
+    public void AutoDownloadPreferenceDefaultsToOff(string? json,bool expected) => Assert.Equal(expected,AppUpdates.ParseAutoDownload(json));
+    [Fact] public void AutoDownloadPreferenceIsPersisted()
+    {
+        using var updates=new AppUpdates(new Handler(_=>new(HttpStatusCode.NotFound)),_directory,()=>null);
+        Assert.False(updates.AutoDownload);
+        updates.SetAutoDownload(true); Assert.True(updates.AutoDownload);
+        File.WriteAllText(Path.Combine(_directory,"preferences.json"),"corrupt"); Assert.False(updates.AutoDownload);
+    }
+    [Theory]
+    [InlineData("{\"version\":\"0.11.5\",\"status\":\"success\"}","0.11.5","success")]
+    [InlineData("{\"version\":\"0.11.5\",\"status\":\"rolled_back\"}","0.11.5","rolled_back")]
+    [InlineData("{\"version\":\"0.11.5\",\"status\":\"failed\"}","0.11.5","failed")]
+    [InlineData("{\"version\":\"0.11.5\",\"status\":\"other\"}",null,null)]
+    [InlineData("{\"version\":\"../x\",\"status\":\"success\"}",null,null)]
+    [InlineData("{\"status\":\"success\"}",null,null)]
+    [InlineData("not json",null,null)]
+    public void ResultMarkerIsValidated(string json,string? version,string? status)
+    {
+        var parsed=AppUpdates.ParseResult(json);
+        if(version==null) Assert.Null(parsed); else Assert.Equal((version,status),(parsed!.Value.Version,parsed.Value.Status));
+    }
+    [Fact] public void ResultMarkerIsShownOnceAndDeleted()
+    {
+        Directory.CreateDirectory(_directory);
+        var marker=Path.Combine(_directory,"update-result.json");
+        using var updates=new AppUpdates(new Handler(_=>new(HttpStatusCode.NotFound)),_directory,()=>null);
+        File.WriteAllText(marker,"{\"version\":\"0.11.7\",\"status\":\"success\"}");
+        Assert.Equal(("0.11.7","success"),updates.TakeResult()); Assert.False(File.Exists(marker)); Assert.Null(updates.TakeResult());
+        File.WriteAllText(marker,"garbage"); Assert.Null(updates.TakeResult()); Assert.False(File.Exists(marker));
     }
     [Fact] public void InstallationRecognitionSupportsFlatAndLegacyButRejectsOtherLocations()
     {

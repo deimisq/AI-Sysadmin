@@ -27,4 +27,18 @@ public sealed class UpdateRestartScriptTests
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(0,process.ExitCode);
     }
+    [Fact] public void ApplyOnExitModeDoesNotRelaunchAndWritesResultMarker()
+    {
+        var root=@"C:\synthetic folder\app";
+        var script=UpdateRestartScript.Create(123,root+@"\setup.exe",root,new string('a',64),7,root+@"\install.log",@"C:\synthetic updates\rollback","Error sintético",@"C:\synthetic updates\update-result.json","0.11.9",false);
+        var start=script.IndexOf("FromBase64String('",StringComparison.Ordinal)+"FromBase64String('".Length;
+        var end=script.IndexOf("')",start,StringComparison.Ordinal);
+        using var plan=JsonDocument.Parse(Convert.FromBase64String(script[start..end]));
+        Assert.False(plan.RootElement.GetProperty("relaunch").GetBoolean());
+        Assert.Equal("0.11.9",plan.RootElement.GetProperty("version").GetString());
+        // Every Start-Process of the app is guarded by the relaunch flag in the plan.
+        Assert.Contains("if ($plan.relaunch) {",script);
+        Assert.Contains("Write-Result 'success'",script);
+        Assert.Contains("'rolled_back'",script);
+    }
 }

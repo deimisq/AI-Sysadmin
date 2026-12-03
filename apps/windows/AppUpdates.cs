@@ -22,7 +22,6 @@ public sealed class AppUpdates : IDisposable
     private readonly object _sync = new();
     private string _state = "idle", _error = "", _version = "", _notes = "", _digest = "", _file = "";
     private long _asset, _size, _received;
-    private string? _restart;
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("AiSysadmin.GitHubUpdates.v1");
     public AppUpdates(HttpMessageHandler? handler = null, string? directory = null, Func<string?>? installRoot = null) {
         _installRoot = installRoot ?? InstallRoot;
@@ -42,7 +41,41 @@ public sealed class AppUpdates : IDisposable
         var plain=ProtectedData.Unprotect(File.ReadAllBytes(TokenPath),Entropy,DataProtectionScope.CurrentUser);
         try { return Encoding.UTF8.GetString(plain); } finally { CryptographicOperations.ZeroMemory(plain); }
     }
-    public bool IsInstalling { get { lock(_sync) return _state=="installing"; } }
+    public string Version { get { lock(_sync) return _version; } }
+    private string PreferencesPath => Path.Combine(_directory,"preferences.json");
+    private string ResultPath => Path.Combine(_directory,"update-result.json");
+    // Missing, oversized or malformed preferences mean "off".
+    public static bool ParseAutoDownload(string? json) {
+        try { using var document=JsonDocument.Parse(json ?? ""); return document.RootElement.ValueKind==JsonValueKind.Object && document.RootElement.TryGetProperty("auto_download",out var value) && value.ValueKind==JsonValueKind.True; }
+        catch(JsonException) { return false; }
+    }
+    public bool AutoDownload { get { try { return File.Exists(PreferencesPath) && new FileInfo(PreferencesPath).Length<=4096 && ParseAutoDownload(File.ReadAllText(PreferencesPath)); } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { return false; } } }
+    public void SetAutoDownload(bool enabled) {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(PreferencesPath,JsonSerializer.Serialize(new { auto_download=enabled }));
+        if(enabled) StartAutoDownload();
+    }
+    private void StartAutoDownload() {
+        bool ready; lock(_sync) ready=_state=="available";
+        if(ready && AutoDownload && _installRoot()!=null) _ = Task.Run(async () => { try { await DownloadAsync(); } catch { /* the error stays in the update status */ } });
+    }
+    // The install helper writes {version,status}; anything else is ignored.
+    public static (string Version,string Status)? ParseResult(string? json) {
+        try {
+            using var document=JsonDocument.Parse(json ?? ""); var root=document.RootElement;
+            if(root.ValueKind!=JsonValueKind.Object || !root.TryGetProperty("version",out var version) || !root.TryGetProperty("status",out var status) || version.ValueKind!=JsonValueKind.String || status.ValueKind!=JsonValueKind.String) return null;
+            var text=version.GetString()!; var kind=status.GetString()!;
+            return StableVersion(text)!=null && kind is "success" or "rolled_back" or "failed" ? (text,kind) : null;
+        } catch(JsonException) { return null; }
+    }
+    public (string Version,string Status)? TakeResult() {
+        try {
+            if(!File.Exists(ResultPath)) return null;
+            var json=new FileInfo(ResultPath).Length<=4096 ? File.ReadAllText(ResultPath) : null;
+            File.Delete(ResultPath);
+            return ParseResult(json);
+        } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { return null; }
+    }
     public void SaveToken(string token) {
         if (token.Length > 8192 || token.Any(char.IsWhiteSpace) || token.Any(char.IsControl)) throw new ArgumentException(UserLanguage.Text("Token de GitHub inválido."));
         Directory.CreateDirectory(_directory);
@@ -51,7 +84,7 @@ public sealed class AppUpdates : IDisposable
         try { File.WriteAllBytes(TokenPath,ProtectedData.Protect(plain,Entropy,DataProtectionScope.CurrentUser)); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
-    public object Status() { lock(_sync) return new { current_version=CurrentVersion, repository=Repository, state=_state, error=_error, version=_version, notes=_notes, received=_received, size=_size, has_token=File.Exists(TokenPath), installed=_installRoot()!=null }; }
+    public object Status() { lock(_sync) return new { current_version=CurrentVersion, repository=Repository, state=_state, error=_error, version=_version, notes=_notes, received=_received, size=_size, has_token=File.Exists(TokenPath), auto_download=AutoDownload, installed=_installRoot()!=null }; }
     private void State(string state,string error="") { lock(_sync) { _state=state; _error=error; } }
     private async Task<HttpResponseMessage> RequestAsync(string url,bool asset=false) {
         var target=new Uri(url); var authenticated=true;
@@ -79,10 +112,11 @@ public sealed class AppUpdates : IDisposable
         while((count=await input.ReadAsync(buffer))>0) { if(output.Length+count>limit) throw new InvalidOperationException(UserLanguage.Text("Respuesta de GitHub demasiado grande.")); output.Write(buffer,0,count); }
         return output.ToArray();
     }
-    public async Task CheckAsync() {
+    public async Task CheckAsync() { await CheckCoreAsync(); StartAutoDownload(); }
+    private async Task CheckCoreAsync() {
         if(!await _gate.WaitAsync(0)) throw new InvalidOperationException(UserLanguage.Text("Ya hay una actualización en curso."));
         try {
-            if(_state is "downloaded" or "restart") return;
+            if(_state is "downloaded" or "applying") return;
             State("checking");
             using var response=await RequestAsync($"https://api.github.com/repos/{Repository}/releases?per_page=30");
             using var document=JsonDocument.Parse(await Bounded(response,2*1024*1024));
@@ -137,32 +171,28 @@ public sealed class AppUpdates : IDisposable
         var current=Path.GetFullPath(executableDirectory).TrimEnd(Path.DirectorySeparatorChar);
         return current.Equals(root,StringComparison.OrdinalIgnoreCase) || current.StartsWith(Path.Combine(root,"versions")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase) ? root : null;
     }
-    public async Task InstallAsync() {
-        if(!await _gate.WaitAsync(0)) throw new InvalidOperationException(UserLanguage.Text("Ya hay una actualización en curso."));
-        try {
-            if(_state!="downloaded") throw new InvalidOperationException("Primero descarga y verifica la actualización.");
-            var root=_installRoot() ?? throw new InvalidOperationException("La actualización integrada requiere la app instalada. Esta instancia es portable o de desarrollo.");
-            VerifyFile(); State("installing");
-            // The installed files are replaced only after the separate restart approval.
-            _restart=Path.Combine(root,"AiSysadmin.exe");
-            State("restart");
-        } catch(Exception error) { State("error",error.Message); throw; }
-        finally { _gate.Release(); }
-    }
-    public void Restart() {
-        if(_state!="restart" || _restart==null) throw new InvalidOperationException("No hay actualización lista para reiniciar.");
-        VerifyFile();
-        var root=Path.GetFullPath(Path.GetDirectoryName(_restart)!);
+    // relaunch=false is the "apply on exit" mode: install after this process ends and do not reopen the app.
+    public void Apply(bool relaunch) {
+        if(_state!="downloaded") throw new InvalidOperationException("Primero descarga y verifica la actualización.");
+        var root=Path.GetFullPath(_installRoot() ?? throw new InvalidOperationException("La actualización integrada requiere la app instalada. Esta instancia es portable o de desarrollo."));
+        try { VerifyFile(); }
+        catch(Exception error) { try { File.Delete(_file); } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { } State("error",error.Message); throw; }
         Directory.CreateDirectory(_directory);
         var backup=Path.GetFullPath(Path.Combine(_directory,"rollback-"+_version+"-"+Guid.NewGuid().ToString("N")));
         var relative=Path.GetRelativePath(root,backup);
         if(relative=="." || (!Path.IsPathRooted(relative) && !relative.StartsWith(".."+Path.DirectorySeparatorChar,StringComparison.Ordinal)))
             throw new InvalidOperationException("La copia de recuperación debe estar fuera de la carpeta de instalación.");
         var script=UpdateRestartScript.Create(Environment.ProcessId, _file, root, _digest, _size,
-            Path.Combine(_directory,"install.log"), backup, UserLanguage.Text("No se pudo aplicar la actualización. Se intentará restaurar la versión anterior; revisa el registro de instalación."));
+            Path.Combine(_directory,"install.log"), backup, UserLanguage.Text("No se pudo aplicar la actualización. Se intentará restaurar la versión anterior; revisa el registro de instalación."), ResultPath, _version, relaunch);
         var helper=new ProcessStartInfo("powershell.exe") { UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden };
         foreach(var argument in new[] {"-NoProfile","-NonInteractive","-EncodedCommand",Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}) helper.ArgumentList.Add(argument);
         using var started=Process.Start(helper) ?? throw new InvalidOperationException("No se pudo iniciar el actualizador.");
+        State("applying");
+    }
+    // Normal app close with a verified pending update; any failure leaves the app closing normally.
+    public void TryApplyOnExit() {
+        if(_state!="downloaded" || _installRoot()==null) return;
+        try { Apply(false); } catch { /* a corrupt file was discarded by Apply; other errors keep the update pending */ }
     }
     public void Dispose() { _http.Dispose(); }
 }

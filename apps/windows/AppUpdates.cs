@@ -29,7 +29,7 @@ public sealed class AppUpdates : IDisposable
         _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect=false }) { Timeout=TimeSpan.FromMinutes(15) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("AI-Sysadmin-Updater/1.0");
     }
-    public static Version? StableVersion(string text) => Regex.IsMatch(text,@"^\d+\.\d+\.\d+$") && Version.TryParse(text,out var version) ? version : null;
+    public static System.Version? StableVersion(string text) => Regex.IsMatch(text,@"^\d+\.\d+\.\d+$") && System.Version.TryParse(text,out var version) ? version : null;
     public static bool IsNewer(string candidate,string current) {
         var next=StableVersion(candidate);
         var previous=StableVersion(current.Split('-')[0]);

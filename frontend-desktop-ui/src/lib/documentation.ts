@@ -52,6 +52,7 @@ La captura no es continua, no se guarda como imagen en el historial y no usa el 
 La IA asesora: no controla el escritorio ni ejecuta PowerShell por SSH. Revisa los pasos y realízalos manualmente en el equipo remoto. Los permisos SSH no autorizan acciones RDP.`, ['context', 'providers', 'security']),
         article('folders', 'Conexiones', 'Organizar equipos y paneles', 'Carpetas, búsqueda y preferencias de presentación.', `## Explorar conexiones
 Usa **Archivo → Nueva carpeta…** para organizar equipos. Buscar en el árbol no reemplaza la expansión guardada; las aperturas temporales necesarias para mostrar coincidencias no cambian esa preferencia.
+Haz clic derecho en una carpeta o en una conexión para abrir el mismo menú de opciones que el botón de tres puntos. Arrastra una conexión a una carpeta para moverla, o al área vacía de la lista para devolverla a su grupo original; no cambia la conexión remota.
 ## Ajustar el espacio de trabajo
 El menú **Ver** permite alternar explorador y acompañante IA. Hay además un panel de herramientas opcional con sesiones, tareas IA y transferencias; puede estar oculto.
 Usa **Ctrl+Alt+B** para el explorador, **Ctrl+Alt+I** para IA y **Ctrl+Shift+P** para buscar acciones. **Ctrl+Alt+F** agrega o quita de favoritos la conexión de la pestaña activa (requiere el explorador visible).
@@ -180,6 +181,7 @@ Capture is not continuous, the image is not stored in history, and the local mon
 AI advises: it does not control the desktop or execute PowerShell over SSH. Review and perform steps manually on the remote computer. SSH permissions do not authorize RDP actions.`, ['context', 'providers', 'security']),
         article('folders', 'Connections', 'Organize computers and panels', 'Folders, search and presentation preferences.', `## Explore connections
 Use **File → New folder…** to organize computers. Tree search does not replace saved expansion; temporary expansions for matches do not change that preference.
+Right-click a folder or a connection to open the same options menu as the three-dots button. Drag a connection onto a folder to move it, or onto the empty area of the list to return it to its original group; the remote connection is not changed.
 ## Adjust the workspace
 The **View** menu toggles explorer and AI companion. An optional tools panel contains sessions, AI tasks and transfers and may be hidden.
 Use **Ctrl+Alt+B** for explorer, **Ctrl+Alt+I** for AI and **Ctrl+Shift+P** to search actions. **Ctrl+Alt+F** adds or removes the active tab's connection from favorites (the explorer must be visible).

@@ -123,6 +123,26 @@ export function ServerExplorer() {
         catch { toast.error(uiText('No se pudieron guardar las carpetas. Se recargará la organización guardada.')); window.dispatchEvent(new Event('connection-folders-refresh')); return false; }
         finally { folderSaving.current = false; }
     };
+    const [folderMenu, setFolderMenu] = useState<string | null>(null);
+    const [dropTarget, setDropTarget] = useState<string | null>(null);
+    const moveServer = (serverId: string, folderId: string) => {
+        const id = String(serverId);
+        if ((layout.assignments[id] || '') === folderId || (folderId && !layout.folders.some(f => f.id === folderId))) return;
+        const assignments = { ...layout.assignments };
+        if (folderId) assignments[id] = folderId; else delete assignments[id];
+        void saveLayout({ ...layout, assignments });
+    };
+    const dropProps = (folderId: string) => ({
+        onDragOver: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(SERVER_DRAG_TYPE)) return;
+            e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropTarget(folderId);
+        },
+        onDrop: (e: React.DragEvent) => {
+            const id = e.dataTransfer.getData(SERVER_DRAG_TYPE);
+            if (!id) return;
+            e.preventDefault(); e.stopPropagation(); setDropTarget(null); moveServer(id, folderId);
+        },
+    });
     const addFolder = (parentId: string | null = null) => {
         setFolderForm({ parentId, name: '' });
     };
@@ -348,11 +368,8 @@ export function ServerExplorer() {
             favorite={activity.favorites.includes(String(server.id))}
             onToggleFavorite={() => persistActivity(toggleFavorite(activityRef.current, String(server.id)))}
             folders={layout.folders} folderId={layout.assignments[server.id] || ''}
-            onMove={folderId => {
-                const assignments = { ...layout.assignments };
-                if (folderId) assignments[server.id] = folderId; else delete assignments[server.id];
-                saveLayout({ ...layout, assignments });
-            }} />
+            onMove={folderId => moveServer(String(server.id), folderId)}
+            onDragEnd={() => setDropTarget(null)} />
     );
     const renderFolder = (folder: ConnectionFolder, ancestorMatches = false): React.ReactNode => {
         const matches = ancestorMatches || folder.name.toLowerCase().includes(searchTerm.toLowerCase());
@@ -360,7 +377,8 @@ export function ServerExplorer() {
         const children = layout.folders.filter(f => f.parentId === folder.id).map(f => renderFolder(f, matches));
         if (searchTerm && !matches && !folderServers.length && !children.some(Boolean)) return null;
         return <CollapsibleGroup key={folder.id} expansionKey={`${layoutKey}:folder:${folder.id}`} title={folder.name} count={folderServers.length} defaultOpen={true} forceOpen={!!searchTerm}
-            actions={<DropdownMenu><DropdownMenuTrigger aria-label={`Opciones de ${folder.name}`} className="p-1"><MoreVertical className="h-3 w-3" /></DropdownMenuTrigger><DropdownMenuContent>
+            highlight={dropTarget === folder.id} dropProps={dropProps(folder.id)} onContextMenu={() => setFolderMenu(folder.id)}
+            actions={<DropdownMenu open={folderMenu === folder.id} onOpenChange={open => setFolderMenu(open ? folder.id : null)}><DropdownMenuTrigger aria-label={`Opciones de ${folder.name}`} className="p-1"><MoreVertical className="h-3 w-3" /></DropdownMenuTrigger><DropdownMenuContent>
                 <DropdownMenuItem onClick={() => { setCreationFolderId(folder.id); setEditingServer(null); setFormOpen(true); }}>{uiText("Nueva conexión en esta carpeta")}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => addFolder(folder.id)}>{uiText("Crear subcarpeta")}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setFolderForm({ ...folder })}>{uiText("Renombrar")}</DropdownMenuItem>
@@ -434,7 +452,8 @@ export function ServerExplorer() {
             </div>
 
             {/* Tree View */}
-            <div className="flex-1 overflow-y-auto p-1 font-sans">
+            <div className={`flex-1 overflow-y-auto p-1 font-sans ${dropTarget === '' ? 'ring-1 ring-inset ring-blue-500/50' : ''}`}
+                {...dropProps('')} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(null); }}>
 
                 {favoriteServers.length > 0 &&
                     <CollapsibleGroup expansionKey={`${activityKey ?? 'connections'}:favorites`} title={uiText("Favoritos")}
@@ -590,14 +609,16 @@ export function ServerExplorer() {
 
 // Sub-components
 
-function CollapsibleGroup({ title, count, children, expansionKey, defaultOpen = false, forceOpen = false, actions }: { title: string, count: number, children: React.ReactNode, expansionKey: string, defaultOpen?: boolean, forceOpen?: boolean, actions?: React.ReactNode }) {
+const SERVER_DRAG_TYPE = 'application/x-ai-sysadmin-server';
+
+function CollapsibleGroup({ title, count, children, expansionKey, defaultOpen = false, forceOpen = false, actions, highlight = false, dropProps, onContextMenu }: { highlight?: boolean, dropProps?: React.HTMLAttributes<HTMLDivElement>, onContextMenu?: () => void, title: string, count: number, children: React.ReactNode, expansionKey: string, defaultOpen?: boolean, forceOpen?: boolean, actions?: React.ReactNode }) {
     const isOpen = useWorkspaceStore(state => state.explorerExpanded[expansionKey] ?? defaultOpen);
     const setExpanded = useWorkspaceStore(state => state.setExplorerExpanded);
     const expanded = forceOpen || isOpen;
 
     return (
-        <div className="mb-0.5">
-            <div className="flex items-center">
+        <div className={`mb-0.5 ${highlight ? 'bg-blue-500/20 outline outline-1 outline-blue-500' : ''}`} {...dropProps}>
+            <div className="flex items-center" onContextMenu={onContextMenu && (e => { e.preventDefault(); onContextMenu(); })}>
             <button type="button" aria-expanded={expanded}
                 className="flex flex-1 min-w-0 items-center gap-1 px-2 py-1 hover:bg-[#2a2d2e] text-[#ccc] group text-left"
                 onClick={() => { if (!forceOpen) setExpanded(expansionKey, !isOpen); }}
@@ -627,14 +648,20 @@ interface ServerItemProps {
     folders: ConnectionFolder[];
     folderId: string;
     onMove: (folderId: string) => void;
+    onDragEnd: () => void;
 }
 
-function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove }: ServerItemProps) {
+function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove, onDragEnd }: ServerItemProps) {
     const connection = connectionPresentation(server);
+    const [menuOpen, setMenuOpen] = useState(false);
     return (
         <div
             className={`group flex items-center gap-1.5 pl-3 pr-1 h-7 cursor-pointer hover:bg-[#2a2d2e] text-xs text-gray-300 hover:text-white border relative ${selected ? 'bg-blue-500/10 border-blue-500/30' : 'border-transparent hover:border-[#333]'}`}
             onDoubleClick={onConnect}
+            draggable
+            onDragStart={e => { e.dataTransfer.setData(SERVER_DRAG_TYPE, String(server.id)); e.dataTransfer.effectAllowed = 'move'; }}
+            onDragEnd={onDragEnd}
+            onContextMenu={e => { e.preventDefault(); setMenuOpen(true); }}
         >
             <OSIcon os={server.os_info} className="h-3.5 w-3.5 min-w-[14px]" />
             <button type="button" onClick={event => { if (event.detail === 0) onConnect(); }} aria-label={uiFormat("Abrir conexión {0}", server.hostname)} title={`${server.hostname} · ${server.ip_address} · ${connection.protocol}:${connection.port}\nDoble clic o Enter para conectar`} className="flex-1 min-w-0 text-left py-0.5">
@@ -645,7 +672,7 @@ function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, o
             <span className="protocol-badge" title={`Protocolo ${connection.protocol}, puerto ${connection.port}`}>{connection.protocol}</span>
 
             {/* Actions Menu */}
-            <DropdownMenu>
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                 <DropdownMenuTrigger aria-label={`Opciones de ${server.hostname}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity p-1 hover:bg-[#444] rounded data-[state=open]:opacity-100 data-[state=open]:bg-[#444]">
                     <MoreVertical className="h-3 w-3 text-gray-400 hover:text-white" />
                 </DropdownMenuTrigger>

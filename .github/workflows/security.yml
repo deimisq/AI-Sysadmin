@@ -2,7 +2,7 @@ name: Revisar secretos y dependencias
 
 on:
   push:
-    branches: [testing]
+    branches: [main, testing]
   pull_request:
   workflow_dispatch:
   schedule:

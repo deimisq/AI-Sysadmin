@@ -11,6 +11,7 @@ Estas instrucciones aplican a todo el repositorio. Mantener este documento actua
 - No reescribir el historial ni usar force push para cerrar una tarea. Si el push falla, conservar el trabajo y explicar el bloqueo; no afirmar que se publicó.
 - Una limpieza de secretos solicitada explícitamente por el usuario sí puede reescribir el historial. Inventariar ramas y etiquetas de los remotos afectados, verificar el resultado con un escáner y publicar con leases contra los identificadores anteriores. No usar push espejo indiscriminado ni afirmar que borrar Git revoca credenciales o elimina copias externas. Los clones anteriores deben reemplazarse para evitar reintroducir el historial.
 - Cada push a una rama que contenga el workflow de Windows inicia pruebas, compilación y publicación con instalador x64, ZIP portable y hashes SHA256. `main` publica el canal `latest` que consulta el actualizador; `testing` y otras ramas publican prereleases. Comprobar que se inició y comunicar su estado real; si se informa éxito de compilación o publicación, verificarlo primero. Corregir los fallos introducidos por la tarea.
+- El workflow de auditoría de secretos y dependencias se ejecuta en pushes a `main` y `testing`, además de sus disparadores programados y manuales. Las dependencias npm deben pasar `npm audit`; las dependencias .NET, NuGet Audit.
 - En la respuesta final indicar qué cambió, qué se verificó y el commit o enlace de GitHub pertinente. Si no hubo cambios, no crear commits vacíos.
 
 ## Documentación, versionado y coherencia del proyecto

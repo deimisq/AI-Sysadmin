@@ -9,7 +9,7 @@ const {scanForSecrets}=await import(`data:text/javascript;base64,${Buffer.from(c
 
 test('detects synthetic secrets by category with line hints and never echoes them',()=>{
     const aws='AKIA'+'ABCDEFGHIJKLMNOP', gh='ghp_'+'a1B2c3D4e5F6g7H8i9J0k1L2';
-    const jwt='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl';
+    const jwt='eyJhbGciOiJIUzI1NiJ9'+'.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl';
     const text=`ok\nkey ${aws}\nexport TOKEN=supersecretvalue\nAuthorization: Bearer abcdefghijklmnop1234\n${gh}\n${jwt}\n-----BEGIN OPENSSH PRIVATE KEY-----`;
     const found=scanForSecrets([{name:'terminal',text},{name:'question',text:'password: hunter22'}]);
     assert.deepEqual(found.map(f=>f.category).sort(),['assignment','assignment','aws_key','bearer','github_token','jwt','private_key']);

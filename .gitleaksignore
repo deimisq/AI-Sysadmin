@@ -1,0 +1,2 @@
+# Falso positivo: JWT ficticio de prueba en secret-scan.test.mjs (commit a0ef09f); el literal ya se dividió.
+a0ef09fd2dd36d39500791b32a474a4775ae0b4d:frontend-desktop-ui/tests/secret-scan.test.mjs:jwt:12

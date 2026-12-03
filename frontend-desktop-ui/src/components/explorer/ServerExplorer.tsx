@@ -132,17 +132,52 @@ export function ServerExplorer() {
         if (folderId) assignments[id] = folderId; else delete assignments[id];
         void saveLayout({ ...layout, assignments });
     };
-    const dropProps = (folderId: string) => ({
-        onDragOver: (e: React.DragEvent) => {
-            if (!e.dataTransfer.types.includes(SERVER_DRAG_TYPE)) return;
-            e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropTarget(folderId);
-        },
-        onDrop: (e: React.DragEvent) => {
-            const id = e.dataTransfer.getData(SERVER_DRAG_TYPE);
-            if (!id) return;
-            e.preventDefault(); e.stopPropagation(); setDropTarget(null); moveServer(id, folderId);
-        },
-    });
+    // Arrastre con eventos de puntero: WebView2 usa AllowExternalDrop=false, que bloquea el drag & drop HTML5.
+    const dragCleanup = useRef<(() => void) | null>(null);
+    useEffect(() => () => dragCleanup.current?.(), []);
+    const startDrag = (serverId: string, e: React.PointerEvent) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('[aria-haspopup],input,select')) return;
+        dragCleanup.current?.();
+        const startX = e.clientX, startY = e.clientY;
+        let dragging = false, target: string | null = null;
+        const move = (ev: PointerEvent) => {
+            if (!dragging) {
+                if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 5) return;
+                dragging = true;
+                document.body.style.cursor = 'grabbing';
+                document.body.classList.add('select-none');
+            }
+            target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-drop-folder]')?.dataset.dropFolder ?? null;
+            setDropTarget(target);
+        };
+        const stop = () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('keydown', key);
+            document.body.style.cursor = '';
+            document.body.classList.remove('select-none');
+            setDropTarget(null);
+            dragCleanup.current = null;
+        };
+        const cancel = () => { stop(); };
+        const up = () => {
+            const dropped = dragging ? target : null;
+            stop();
+            if (!dragging) return;
+            // Evita que el clic posterior al arrastre abra o seleccione la conexión.
+            const swallow = (ev: Event) => ev.stopPropagation();
+            window.addEventListener('click', swallow, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+            if (dropped !== null) moveServer(serverId, dropped);
+        };
+        const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { dragging = false; stop(); } };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', cancel);
+        window.addEventListener('keydown', key);
+        dragCleanup.current = stop;
+    };
     const addFolder = (parentId: string | null = null) => {
         setFolderForm({ parentId, name: '' });
     };
@@ -369,7 +404,7 @@ export function ServerExplorer() {
             onToggleFavorite={() => persistActivity(toggleFavorite(activityRef.current, String(server.id)))}
             folders={layout.folders} folderId={layout.assignments[server.id] || ''}
             onMove={folderId => moveServer(String(server.id), folderId)}
-            onDragEnd={() => setDropTarget(null)} />
+            onPointerDragStart={e => startDrag(String(server.id), e)} />
     );
     const renderFolder = (folder: ConnectionFolder, ancestorMatches = false): React.ReactNode => {
         const matches = ancestorMatches || folder.name.toLowerCase().includes(searchTerm.toLowerCase());
@@ -377,7 +412,7 @@ export function ServerExplorer() {
         const children = layout.folders.filter(f => f.parentId === folder.id).map(f => renderFolder(f, matches));
         if (searchTerm && !matches && !folderServers.length && !children.some(Boolean)) return null;
         return <CollapsibleGroup key={folder.id} expansionKey={`${layoutKey}:folder:${folder.id}`} title={folder.name} count={folderServers.length} defaultOpen={true} forceOpen={!!searchTerm}
-            highlight={dropTarget === folder.id} dropProps={dropProps(folder.id)} onContextMenu={() => setFolderMenu(folder.id)}
+            highlight={dropTarget === folder.id} dropFolderId={folder.id}onContextMenu={() => setFolderMenu(folder.id)}
             actions={<DropdownMenu open={folderMenu === folder.id} onOpenChange={open => setFolderMenu(open ? folder.id : null)}><DropdownMenuTrigger aria-label={`Opciones de ${folder.name}`} className="p-1"><MoreVertical className="h-3 w-3" /></DropdownMenuTrigger><DropdownMenuContent>
                 <DropdownMenuItem onClick={() => { setCreationFolderId(folder.id); setEditingServer(null); setFormOpen(true); }}>{uiText("Nueva conexión en esta carpeta")}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => addFolder(folder.id)}>{uiText("Crear subcarpeta")}</DropdownMenuItem>
@@ -453,7 +488,7 @@ export function ServerExplorer() {
 
             {/* Tree View */}
             <div className={`flex-1 overflow-y-auto p-1 font-sans ${dropTarget === '' ? 'ring-1 ring-inset ring-blue-500/50' : ''}`}
-                {...dropProps('')} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(null); }}>
+                data-drop-folder="">
 
                 {favoriteServers.length > 0 &&
                     <CollapsibleGroup expansionKey={`${activityKey ?? 'connections'}:favorites`} title={uiText("Favoritos")}
@@ -609,15 +644,13 @@ export function ServerExplorer() {
 
 // Sub-components
 
-const SERVER_DRAG_TYPE = 'application/x-ai-sysadmin-server';
-
-function CollapsibleGroup({ title, count, children, expansionKey, defaultOpen = false, forceOpen = false, actions, highlight = false, dropProps, onContextMenu }: { highlight?: boolean, dropProps?: React.HTMLAttributes<HTMLDivElement>, onContextMenu?: () => void, title: string, count: number, children: React.ReactNode, expansionKey: string, defaultOpen?: boolean, forceOpen?: boolean, actions?: React.ReactNode }) {
+function CollapsibleGroup({ title, count, children, expansionKey, defaultOpen = false, forceOpen = false, actions, highlight = false, dropFolderId, onContextMenu }: { highlight?: boolean, dropFolderId?: string, onContextMenu?: () => void, title: string, count: number, children: React.ReactNode, expansionKey: string, defaultOpen?: boolean, forceOpen?: boolean, actions?: React.ReactNode }) {
     const isOpen = useWorkspaceStore(state => state.explorerExpanded[expansionKey] ?? defaultOpen);
     const setExpanded = useWorkspaceStore(state => state.setExplorerExpanded);
     const expanded = forceOpen || isOpen;
 
     return (
-        <div className={`mb-0.5 ${highlight ? 'bg-blue-500/20 outline outline-1 outline-blue-500' : ''}`} {...dropProps}>
+        <div className={`mb-0.5 ${highlight ? 'bg-blue-500/20 outline outline-1 outline-blue-500' : ''}`} data-drop-folder={dropFolderId}>
             <div className="flex items-center" onContextMenu={onContextMenu && (e => { e.preventDefault(); onContextMenu(); })}>
             <button type="button" aria-expanded={expanded}
                 className="flex flex-1 min-w-0 items-center gap-1 px-2 py-1 hover:bg-[#2a2d2e] text-[#ccc] group text-left"
@@ -648,19 +681,17 @@ interface ServerItemProps {
     folders: ConnectionFolder[];
     folderId: string;
     onMove: (folderId: string) => void;
-    onDragEnd: () => void;
+    onPointerDragStart: (e: React.PointerEvent) => void;
 }
 
-function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove, onDragEnd }: ServerItemProps) {
+function ServerItem({ server, selected, favorite, onToggleFavorite, onConnect, onChat, onEdit, onDelete, folders, folderId, onMove, onPointerDragStart }: ServerItemProps) {
     const connection = connectionPresentation(server);
     const [menuOpen, setMenuOpen] = useState(false);
     return (
         <div
             className={`group flex items-center gap-1.5 pl-3 pr-1 h-7 cursor-pointer hover:bg-[#2a2d2e] text-xs text-gray-300 hover:text-white border relative ${selected ? 'bg-blue-500/10 border-blue-500/30' : 'border-transparent hover:border-[#333]'}`}
             onDoubleClick={onConnect}
-            draggable
-            onDragStart={e => { e.dataTransfer.setData(SERVER_DRAG_TYPE, String(server.id)); e.dataTransfer.effectAllowed = 'move'; }}
-            onDragEnd={onDragEnd}
+            onPointerDown={onPointerDragStart}
             onContextMenu={e => { e.preventDefault(); setMenuOpen(true); }}
         >
             <OSIcon os={server.os_info} className="h-3.5 w-3.5 min-w-[14px]" />

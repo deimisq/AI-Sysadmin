@@ -9,6 +9,7 @@ import schemas
 from dependencies import get_db, get_current_active_user, get_current_superuser
 from models import RoleType
 from utils.permissions import has_permission, can_access_group, get_user_accessible_groups
+from utils.access import is_global_admin, require_role_assignment
 from utils.auth import get_password_hash
 from services.audit_service import audit_service
 import io
@@ -49,6 +50,9 @@ def create_user(
     if current_user.role not in [RoleType.SUPERADMIN.value, RoleType.ADMIN.value]:
         raise HTTPException(status_code=403, detail="Not authorized")
     
+    role = user_create.role or RoleType.USER.value
+    require_role_assignment(current_user, role)
+    
     # Check if user already exists
     existing_user = db.query(models.User).filter(
         (models.User.email == user_create.email) | (models.User.username == user_create.username)
@@ -79,7 +83,7 @@ def create_user(
         username=user_create.username,
         hashed_password=hashed_password,
         full_name=user_create.full_name,
-        role=user_create.role if user_create.role else RoleType.USER.value,
+        role=role,
         is_active=user_create.is_active if user_create.is_active is not None else True,
         organization_id=org_id
     )
@@ -145,6 +149,9 @@ def update_user(
         if user.organization_id != current_user.organization_id:
              raise HTTPException(status_code=404, detail="User not found")
     
+    if is_global_admin(user) and not is_global_admin(current_user):
+        raise HTTPException(status_code=403, detail="Cannot modify a superadmin")
+    
     # Check if user is being activated (approved)
     was_inactive = not user.is_active
     
@@ -157,6 +164,8 @@ def update_user(
     elif 'role' in update_data and user_id == current_user.id:
         # Users cannot change their own role
         del update_data['role']
+    if 'role' in update_data:
+        require_role_assignment(current_user, update_data['role'])
     
     # Hash password if provided
     if 'password' in update_data:
@@ -215,8 +224,8 @@ def delete_user(
              raise HTTPException(status_code=404, detail="User not found")
              
     # Prevent Org Admin from deleting SuperAdmin (edge case if in same org somehow)
-    if user.is_superuser and not current_user.is_superuser:
-        raise HTTPException(status_code=403, detail="Cannot delete superuser")
+    if is_global_admin(user) and not is_global_admin(current_user):
+        raise HTTPException(status_code=403, detail="Cannot delete a superadmin")
     
     db.delete(user)
     db.commit()

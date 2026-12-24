@@ -56,13 +56,26 @@ public static class SftpFileTransfer
                 output.Flush();
             }
             token.ThrowIfCancellationRequested();
+            string? previous = null;
             if (client.Exists(destination))
             {
                 if (!overwrite) throw new IOException("El destino apareció durante la transferencia; no se reemplazó.");
-                client.DeleteFile(destination); // Explicit overwrite: delete then standard rename (not atomic).
+                if (client.GetAttributes(destination).IsDirectory) throw new IOException("El destino es una carpeta del servidor: " + destination);
+                // Explicit overwrite: set the original aside so a failed rename (not atomic) can restore it.
+                previous = Join(directory, ".aisys-" + Guid.NewGuid().ToString("N") + ".bak");
+                client.RenameFile(destination, previous);
             }
-            client.RenameFile(temporary, destination); // Standard SFTP rename, no POSIX overwrite extension.
+            try { client.RenameFile(temporary, destination); } // Standard SFTP rename, no POSIX overwrite extension.
+            catch when (previous != null)
+            {
+                try { client.RenameFile(previous, destination); }
+                catch { throw new IOException("No se pudo reemplazar el archivo remoto. El original se conserva en: " + previous); }
+                throw;
+            }
             created = false;
+            if (previous != null)
+                try { client.DeleteFile(previous); }
+                catch { throw new IOException("El archivo se reemplazó, pero no se pudo retirar la copia anterior: " + previous); }
         }
         finally
         {

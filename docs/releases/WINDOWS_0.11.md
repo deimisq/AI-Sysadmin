@@ -52,3 +52,8 @@ Compatibilidad: las versiones anteriores sin actualizador requieren instalar man
 Validación: pruebas sintéticas de versiones, descarga, hash, protección de tokens y rollback; pruebas de contexto IA y SSH config, lotes SFTP en laboratorio aislado y prueba de instalador con AppId y aplicación ficticios. El acceso a releases privados puede requerir configurar el token en el equipo de destino.
 
 - Nueva política de actualizaciones: casilla **Descargar actualizaciones automáticamente** (desactivada por defecto) que descarga y verifica en segundo plano; **Instalar actualización** pide una sola confirmación y reinicia la app; una actualización descargada se aplica al cerrar la app normalmente, sin reabrirla ni al apagar o cerrar sesión Windows. Tras actualizar, la app informa una vez el resultado (instalada, restaurada o fallida) mediante un marcador local. Se elimina la aprobación intermedia de «preparar instalación» y de «reiniciar».
+
+- SFTP: al sobrescribir un archivo remoto, el original se aparta y se restaura si falla el cambio de nombre. Antes se eliminaba primero y un fallo en ese momento podía perderlo.
+- El actualizador retira instaladores descargados con más de un día que quedaron sin aplicar, para no acumular espacio.
+- El backend independiente solo permite que un superadministrador asigne el rol `superadmin` al crear, editar o invitar usuarios, valida los roles y rechaza invitaciones anteriores con ese rol emitidas por otros administradores. Un administrador de organización ya no puede modificar ni eliminar a un superadministrador. Conviene revisar los usuarios con rol `superadmin` en despliegues existentes.
+- Actualización de dependencias de desarrollo de las interfaces (`semver`, `minimatch`) para corregir avisos de `npm audit`.

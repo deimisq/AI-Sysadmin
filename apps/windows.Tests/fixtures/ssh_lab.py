@@ -19,6 +19,14 @@ class Server(asyncssh.SSHServer):
         return username == "lab" and password == sys.argv[1]
 
 
+class SFTPServer(asyncssh.SFTPServer):
+    def rename(self, oldpath, newpath):
+        # Synthetic failure when an upload is committed over this name.
+        if oldpath.endswith(b".part") and newpath.endswith(b"rename-fails.bin"):
+            raise asyncssh.SFTPFailure("Synthetic rename failure")
+        return super().rename(oldpath, newpath)
+
+
 async def process(session):
     if session.command == "inspect-example":
         session.stdout.write("example: running\n")
@@ -42,7 +50,7 @@ async def main():
     (root / "folder with spaces").mkdir()
     (root / "literal ; $ file.txt").write_text("synthetic data", encoding="utf-8")
     server = await asyncssh.create_server(Server, "127.0.0.1", 0, server_host_keys=[key], process_factory=process,
-        sftp_factory=lambda channel: asyncssh.SFTPServer(channel, chroot=sandbox.name))
+        sftp_factory=lambda channel: SFTPServer(channel, chroot=sandbox.name))
     print(json.dumps({"port": server.get_port(), "host_key": key.export_public_key().decode().split()[1]}), flush=True)
     await server.wait_closed()
 

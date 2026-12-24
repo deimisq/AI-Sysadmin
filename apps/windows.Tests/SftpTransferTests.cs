@@ -123,6 +123,16 @@ public sealed class SftpTransferTests
                 deadline.Token, (_, _, _, _, _) => { }, SftpConflictPolicy.Overwrite));
             Assert.Equal("local", client.ReadAllText("/batch-collision/taken.bin"));
 
+            Assert.DoesNotContain(client.ListDirectory("/batch-collision"), entry => entry.Name.StartsWith(".aisys-"));
+
+            // A failed commit during an overwrite restores the original remote file.
+            var failing = Path.Combine(folder, "rename-fails.bin");
+            File.WriteAllText(failing, "replacement");
+            client.WriteAllText("/batch-collision/rename-fails.bin", "original");
+            Assert.ThrowsAny<Exception>(() => SftpFileTransfer.Upload(client, failing, "/batch-collision", deadline.Token, (_, _) => { }, true));
+            Assert.Equal("original", client.ReadAllText("/batch-collision/rename-fails.bin"));
+            Assert.DoesNotContain(client.ListDirectory("/batch-collision"), entry => entry.Name.StartsWith(".aisys-"));
+
             // Folder upload creates nested directories; folder download recreates them and honors the policy.
             var tree = Path.Combine(folder, "tree");
             Directory.CreateDirectory(Path.Combine(tree, "sub"));

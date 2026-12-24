@@ -46,6 +46,16 @@ public sealed class AppUpdateTests : IDisposable
         await updates.CheckAsync(); await Assert.ThrowsAsync<InvalidOperationException>(()=>updates.DownloadAsync());
         Assert.Empty(Directory.GetFiles(_directory,"*.exe"));
     }
+    [Fact] public async Task DownloadRemovesOnlyStaleInstallers()
+    {
+        var bytes=Encoding.ASCII.GetBytes("fixture"); Directory.CreateDirectory(_directory);
+        string Existing(string name,int days) { var path=Path.Combine(_directory,name); File.WriteAllText(path,"old"); File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-days)); return path; }
+        var stale=Existing("AI-Sysadmin-0.11.1-stale.exe",2); var recent=Existing("AI-Sysadmin-0.11.2-recent.exe",0); var unrelated=Existing("other.exe",2);
+        using var updates=new AppUpdates(new Handler(request=>request.RequestUri!.AbsolutePath.EndsWith("/releases") ? Releases(Convert.ToHexString(SHA256.HashData(bytes))) : new(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)}),_directory);
+        await updates.CheckAsync(); await updates.DownloadAsync();
+        Assert.False(File.Exists(stale)); Assert.True(File.Exists(recent)); Assert.True(File.Exists(unrelated));
+        Assert.Equal("downloaded",State(updates).GetProperty("state").GetString());
+    }
     [Fact] public async Task CorruptPendingUpdateIsDiscardedAndNeverExecuted()
     {
         var bytes=Encoding.ASCII.GetBytes("fixture");

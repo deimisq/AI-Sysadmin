@@ -7,6 +7,7 @@ import models
 import schemas
 from dependencies import get_db, get_current_active_user
 from models import RoleType
+from utils.access import is_global_admin, require_role_assignment
 from utils.auth import get_password_hash
 
 router = APIRouter()
@@ -20,6 +21,9 @@ def create_invitation(
     """Create a new user invitation"""
     if current_user.role not in [RoleType.SUPERADMIN.value, RoleType.ADMIN.value]:
         raise HTTPException(status_code=403, detail="Not authorized")
+    
+    role = invitation.role or RoleType.USER.value
+    require_role_assignment(current_user, role)
     
     # Org check
     org_id = current_user.organization_id
@@ -39,7 +43,7 @@ def create_invitation(
     
     db_invitation = models.Invitation(
         email=invitation.email,
-        role=invitation.role,
+        role=role,
         organization_id=org_id,
         token=token,
         expires_at=expires_at,
@@ -136,6 +140,10 @@ def accept_invitation(
     # Check if expired (use timezone aware UTC)
     if invitation.expires_at < datetime.now(timezone.utc):
         raise HTTPException(status_code=400, detail="Invitation has expired")
+    
+    # Invitations issued before roles were validated may carry an unauthorized role
+    if invitation.role == RoleType.SUPERADMIN.value and not (invitation.created_by and is_global_admin(invitation.created_by)):
+        raise HTTPException(status_code=403, detail="Invitation role is not authorized")
     
     # Check if user already exists
     existing_user = db.query(models.User).filter(

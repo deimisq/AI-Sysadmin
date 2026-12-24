@@ -24,7 +24,7 @@ public partial class MainWindow
             _updateResultChecked=true;
             if(_updates.TakeResult() is { } result) {
                 var message=string.Format(result.Status=="success" ? UserLanguage.Text("Se instaló la versión {0}.") : result.Status=="rolled_back" ? UserLanguage.Text("La actualización a la versión {0} falló. Se restauró la versión anterior.") : UserLanguage.Text("La actualización a la versión {0} falló. Revisa el registro de instalación en la carpeta de datos."),result.Version);
-                Dispatcher.BeginInvoke(new Action(() => { MessageBox.Show(this,message,UserLanguage.Text("Actualización"),MessageBoxButton.OK,result.Status=="success" ? MessageBoxImage.Information : MessageBoxImage.Warning); }));
+                _ = Dispatcher.BeginInvoke(new Action(() => { MessageBox.Show(this,message,UserLanguage.Text("Actualización"),MessageBoxButton.OK,result.Status=="success" ? MessageBoxImage.Information : MessageBoxImage.Warning); }));
             }
         }
         if(type is "OPEN_SENTRAIT" or "OPEN_SPONSORS") {

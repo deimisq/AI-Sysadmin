@@ -41,7 +41,7 @@ def setup(monkeypatch):
         services[name] = service
     # Ensure service mocks do not escape this fixture through cached routers.
     import importlib
-    routers = [importlib.import_module(f"routers.{name}") for name in ("agent", "inventory", "console_ws", "config", "monitoring")]
+    routers = [importlib.import_module(f"routers.{name}") for name in ("agent", "inventory", "console_ws", "config", "monitoring", "admin", "invitations")]
     routers = [importlib.reload(module) for module in routers]
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     models.Base.metadata.create_all(engine)
@@ -69,7 +69,8 @@ def setup(monkeypatch):
     session.commit()
     app = FastAPI()
     for router in routers:
-        app.include_router(router.router, prefix="/api/v1/config" if router.__name__ == "routers.config" else "/api/v1")
+        name = router.__name__.removeprefix("routers.")
+        app.include_router(router.router, prefix=f"/api/v1/{name}" if name in ("config", "admin", "invitations") else "/api/v1")
     app.dependency_overrides[dependencies.get_db] = lambda: session
     import database
     app.dependency_overrides[database.get_db] = lambda: session
@@ -243,3 +244,58 @@ def test_insecure_secrets_are_rejected(field, value):
 def test_global_configuration_requires_global_admin(setup, user, expected):
     client, _, _ = setup
     assert client.get("/api/v1/config/", headers=headers(user)).status_code == expected
+
+
+def _user_body(role):
+    return {"email": "new@example.com", "username": "new", "password": "synthetic-password", "role": role}
+
+
+@pytest.mark.parametrize("user,role,expected", [("admin", "superadmin", 403), ("admin", "invented", 400),
+                                                ("admin", "admin", 201), ("global", "superadmin", 201)])
+def test_only_global_admin_creates_superadmins(setup, user, role, expected):
+    client, db, _ = setup
+    assert client.post("/api/v1/admin/users", json=_user_body(role), headers=headers(user)).status_code == expected
+    assert db.query(models.User).filter_by(username="new").count() == (expected == 201)
+
+
+@pytest.mark.parametrize("user,role,expected", [("admin", "superadmin", 403), ("admin", "group_admin", 200),
+                                                ("global", "superadmin", 200)])
+def test_only_global_admin_promotes_to_superadmin(setup, user, role, expected):
+    client, db, _ = setup
+    assert client.put("/api/v1/admin/users/1", json={"role": role, "email": "owner@example.com"}, headers=headers(user)).status_code == expected
+    db.expire_all()
+    assert db.get(models.User, 1).role == (role if expected == 200 else "user")
+
+
+def test_organization_admin_cannot_modify_or_delete_a_superadmin(setup):
+    client, db, _ = setup
+    # Superadmin by role only, in the same organization as the organization admin.
+    db.add(models.User(id=50, username="root", email="root@example.com", organization_id=1, role="superadmin"))
+    db.commit()
+    assert client.put("/api/v1/admin/users/50", json={"password": "taken-over"}, headers=headers("admin")).status_code == 403
+    assert client.delete("/api/v1/admin/users/50", headers=headers("admin")).status_code == 403
+
+
+@pytest.mark.parametrize("user,role,expected", [("admin", "superadmin", 403), ("admin", "user", 200),
+                                                ("global", "superadmin", 200)])
+def test_only_global_admin_invites_superadmins(setup, monkeypatch, user, role, expected):
+    client, db, _ = setup
+    email = ModuleType("services.email_service")
+    email.send_invitation_email = Mock()
+    monkeypatch.setitem(sys.modules, "services.email_service", email)
+    response = client.post("/api/v1/invitations/", json={"email": "new@example.com", "role": role}, headers=headers(user))
+    assert response.status_code == expected
+    assert db.query(models.Invitation).count() == (expected == 200)
+
+
+def test_superadmin_invitation_issued_by_organization_admin_is_not_honored(setup):
+    from datetime import datetime, timedelta, timezone
+    client, db, _ = setup
+    # Flush without expiring: SQLite would return a naive datetime, unlike PostgreSQL.
+    invitation = models.Invitation(email="new@example.com", role="superadmin", token="synthetic", organization_id=1,
+                                   created_by_id=5, expires_at=datetime.now(timezone.utc) + timedelta(days=1))
+    db.add(invitation)
+    db.flush()
+    response = client.post("/api/v1/invitations/accept/synthetic", json={"username": "new", "password": "synthetic-password"})
+    assert response.status_code == 403
+    assert db.query(models.User).filter_by(username="new").count() == 0

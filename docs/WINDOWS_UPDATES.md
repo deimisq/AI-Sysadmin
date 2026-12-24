@@ -25,6 +25,8 @@ La instalación usa una única ruta de ejecutable y elimina la carpeta legacy `v
 
 El instalador evita el escaneo de miles de archivos por Restart Manager. Comprueba únicamente las instancias de su propia ruta y pide un cierre normal, con una espera máxima de 20 segundos. Si alguna no sale, muestra un error para cerrarla manualmente y reintentar; no termina procesos por la fuerza ni reemplaza sus archivos mientras siguen abiertos.
 
+Al iniciar una descarga se retiran los instaladores `AI-Sysadmin-*.exe` de `Updates` con más de un día, que quedan cuando una sesión termina sin aplicarlos (por ejemplo, al apagar Windows).
+
 Los datos permanecen en `%LOCALAPPDATA%/AiSysadmin`. Descargas, token cifrado, registro `install.log` y copias temporales de recuperación viven en su subcarpeta `Updates`. La copia se elimina después de que la nueva app alcance el estado de espera de entrada de Windows; si no se puede eliminar tras una actualización exitosa, se conserva y se informa su ruta. Los paquetes actuales no están firmados (la firma Authenticode es opcional y solo se aplica si el mantenedor configura el certificado; ver [WINDOWS_DISTRIBUTION.md](WINDOWS_DISTRIBUTION.md)), y el actualizador aún no verifica el publicador: el hash comprueba correspondencia con el asset de GitHub y no sustituye una firma de código del publicador.
 
 ## Verificación

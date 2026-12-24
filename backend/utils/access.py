@@ -8,6 +8,13 @@ def is_global_admin(user):
     return bool(user.is_superuser or user.role == models.RoleType.SUPERADMIN.value)
 
 
+def require_role_assignment(user, role):
+    if role not in {item.value for item in models.RoleType}:
+        raise HTTPException(status_code=400, detail="Invalid role")
+    if role == models.RoleType.SUPERADMIN.value and not is_global_admin(user):
+        raise HTTPException(status_code=403, detail="Only a superadmin can assign the superadmin role")
+
+
 def server_query(user, db):
     query = db.query(models.Server)
     if is_global_admin(user):

@@ -144,6 +144,9 @@ public sealed class AppUpdates : IDisposable
         try {
             if(_state!="available") throw new InvalidOperationException(UserLanguage.Text("Busca una actualización antes de descargar."));
             State("downloading"); Directory.CreateDirectory(_directory);
+            // Installers left by sessions that ended without applying them; recent ones may belong to another open instance.
+            foreach(var stale in Directory.EnumerateFiles(_directory,"AI-Sysadmin-*.exe").Where(file=>File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddDays(-1)))
+                try { File.Delete(stale); } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
             _file=Path.Combine(_directory,$"AI-Sysadmin-{_version}-{Guid.NewGuid():N}.exe");
             using var response=await RequestAsync($"https://api.github.com/repos/{Repository}/releases/assets/{_asset}",true);
             await using(var input=await response.Content.ReadAsStreamAsync())

@@ -38,7 +38,7 @@ Crea una conexión SSH con dirección, puerto, usuario y autenticación. No es o
 En la primera conexión, compara la huella con la que indique el administrador. Si más adelante cambia, la app muestra la guardada y la nueva: reemplázala solo si el administrador confirma el cambio. En **Configuración → General** puedes ver y eliminar las huellas guardadas.
 ## Trabajar en la terminal
 La sesión conserva su estado, incluido el directorio de trabajo. Puedes ejecutar comandos manualmente y preguntar después por su salida. Cerrar la pestaña termina la sesión; las preferencias de presentación no vuelven a conectar equipos. Si el servidor cierra la conexión, la pestaña muestra un aviso con el botón **Reconectar**, que abre una sesión nueva.
-Si se pierde la red, la app reintenta hasta cinco veces y conserva el texto de la terminal. La sesión nueva no recupera el directorio ni los procesos anteriores y no repite comandos. Si hace falta una frase, un código o verificar una huella, usa **Reconectar**.
+Si se pierde la red, la app reintenta hasta cinco veces y conserva el texto de la terminal. La sesión nueva no recupera el directorio ni los procesos anteriores y no repite comandos. Si hace falta una frase, un código o verificar una huella, o si la sesión vuelve a caer antes de un minuto, usa **Reconectar**.
 Pulsa Ctrl+F para buscar en la terminal; Intro avanza y Mayús+Intro retrocede. Dentro de vim, less y programas similares usa Ctrl+Mayús+F.
 
 Al abrir o activar una pestaña SSH, la terminal queda enfocada para escribir. Haz clic derecho en la pestaña para reiniciar la sesión, reconectarla, limpiar la terminal o cerrarla. Estas opciones actúan sobre la pestaña seleccionada.
@@ -171,7 +171,7 @@ Create an SSH connection with address, port, username and authentication. Root i
 On the first connection, compare the fingerprint with the one provided by the administrator. If it changes later, the app shows the saved and new ones: replace it only if the administrator confirms the change. View and delete saved fingerprints in **Settings → General**.
 ## Work in the terminal
 The session preserves state, including its working directory. Run commands manually and ask about their output later. Closing the tab ends the session; presentation preferences do not reconnect computers. If the server closes the connection, the tab shows a notice with a **Reconnect** button that opens a new session.
-If the network drops, the app retries up to five times and keeps the terminal text. The new session does not recover the previous directory or processes and does not repeat commands. If a passphrase, code or fingerprint check is needed, use **Reconnect**.
+If the network drops, the app retries up to five times and keeps the terminal text. The new session does not recover the previous directory or processes and does not repeat commands. If a passphrase, code or fingerprint check is needed, or the session drops again within a minute, use **Reconnect**.
 Press Ctrl+F to search the terminal; Enter moves forward and Shift+Enter back. Inside vim, less and similar programs use Ctrl+Shift+F.
 
 An SSH terminal receives focus when its tab opens or becomes active. Right-click the tab to restart or reconnect the session, clear the terminal or close the tab. These actions apply to the selected tab.

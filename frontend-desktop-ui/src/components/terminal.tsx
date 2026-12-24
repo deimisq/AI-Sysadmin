@@ -10,7 +10,7 @@ import { FileExplorer } from './terminal/FileExplorer';
 import { RDPComponent } from './rdp/RDPComponent';
 import { type Server } from '@/lib/api';
 import { isLocalWorkspace } from '../lib/workspace-mode';
-import { retryConnection } from '../lib/reconnect';
+import { isStable, retryConnection } from '../lib/reconnect';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 
 interface TerminalComponentProps {
@@ -38,6 +38,7 @@ export default function TerminalComponent(props: TerminalComponentProps) {
     const [resuming, setResuming] = useState(false);
     const [forceSSH, setForceSSH] = useState(false);
     const connectionGeneration = useRef(0);
+    const reconnectedAt = useRef(0);
     const lastReconnectVersion = useRef(props.reconnectVersion ?? 0);
     const isWindows = props.serverData?.connection_protocol === 'rdp' || (!props.serverData?.connection_protocol && (props.serverData?.os_type || props.serverData?.os_info)?.toLowerCase().includes('windows'));
 
@@ -83,11 +84,12 @@ export default function TerminalComponent(props: TerminalComponentProps) {
 
     // La terminal anterior sigue visible mientras se reintenta; reconectar a mano o cerrar la pestaña lo detiene.
     const resumeSession = async () => {
+        if (!isStable(reconnectedAt.current)) return;
         const attempt = ++connectionGeneration.current;
         setResuming(true);
         // El host no admite otra sesión para un destino temporal mientras la perdida siga registrada.
         await sendCommand('ssh_disconnect', { sessionId }).catch(console.error);
-        await retryConnection(() => openSession(attempt, true), () => attempt === connectionGeneration.current);
+        if (await retryConnection(() => openSession(attempt, true), () => attempt === connectionGeneration.current)) reconnectedAt.current = Date.now();
         if (attempt === connectionGeneration.current) setResuming(false);
     };
 

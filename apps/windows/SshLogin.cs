@@ -31,7 +31,11 @@ public static class SshLogin
         client.KeepAliveInterval = TimeSpan.FromSeconds(30);
         // SSH.NET cuenta también el tiempo de los diálogos: se amplía cuando el servidor ya respondió.
         client.ServerIdentificationReceived += (_, _) => client.ConnectionInfo.Timeout = PersonTimeout;
+        var rejected = false;
+        client.HostKeyReceived += (_, e) => rejected = !e.CanTrust; // Se ejecuta después de SshHostTrust.
         try { client.Connect(); }
+        catch (SshConnectionException error) when (rejected)
+        { throw new InvalidOperationException(UserLanguage.Text("No se confirmó la identidad del servidor."), error); }
         finally { client.ConnectionInfo.Timeout = NetworkTimeout; }
     }
 

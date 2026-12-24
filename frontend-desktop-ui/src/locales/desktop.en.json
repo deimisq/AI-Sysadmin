@@ -472,6 +472,7 @@
   "Escribe la frase de contraseña de la clave privada.": "Enter the private key passphrase.",
   "La frase no es correcta. Vuelve a escribirla.": "The passphrase is incorrect. Enter it again.",
   "Conexión cancelada.": "Connection cancelled.",
+  "No se confirmó la identidad del servidor.": "The server identity was not confirmed.",
   "Buscar en la terminal": "Search terminal",
   "Sin coincidencias": "No matches",
   "Coincidencia anterior": "Previous match",

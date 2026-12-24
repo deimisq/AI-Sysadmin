@@ -101,6 +101,12 @@ public sealed class SshLoginTests : IDisposable
             Assert.Single(asked);
             Assert.Throws<SshAuthenticationException>(() => Open(Mfa(password, _ => "000000"), info => new SshClient(info)));
 
+            using (var untrusted = new SshClient(Mfa(password, _ => null)))
+            {
+                untrusted.HostKeyReceived += (_, e) => e.CanTrust = false;
+                Assert.Contains("identidad", Assert.Throws<InvalidOperationException>(() => SshLogin.Connect(untrusted)).Message);
+            }
+
             // Both a path and pasted content ask for the phrase, and a mistake can be corrected.
             foreach (var key in new[] { keyPath, await File.ReadAllTextAsync(keyPath) })
             {

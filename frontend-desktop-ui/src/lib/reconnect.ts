@@ -15,6 +15,9 @@ export async function retryConnection(
     return false;
 }
 
+/** Una sesión que cae poco después de reconectar no se reintenta sola: evita un ciclo de conexiones contra el servidor. */
+export const isStable = (reconnectedAt: number, now = Date.now()) => now - reconnectedAt >= 60_000;
+
 interface ScreenBuffer {
     length: number;
     getLine(index: number): { isWrapped: boolean; translateToString(trimRight?: boolean): string } | undefined;

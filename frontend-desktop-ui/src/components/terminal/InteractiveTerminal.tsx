@@ -97,7 +97,7 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
             term.loadAddon(searchAddon);
             searchAddonRef.current = searchAddon;
             term.attachCustomKeyEventHandler(event => {
-                if (event.type !== 'keydown' || event.code !== 'KeyF' || !event.ctrlKey || event.altKey) return true;
+                if (event.type !== 'keydown' || event.key.toLowerCase() !== 'f' || !event.ctrlKey || event.altKey) return true;
                 // En vim o less, Ctrl+F avanza página: allí la búsqueda se abre con Ctrl+Mayús+F.
                 if (!event.shiftKey && term.buffer.active.type === 'alternate') return true;
                 event.preventDefault();
@@ -285,8 +285,7 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
     }, [sessionId]);
 
     return (
-        <div className="flex flex-col h-full w-full bg-black p-2 rounded overflow-hidden relative">
-            {searchOpen && <TerminalSearch onSearch={search} onClose={closeSearch} />}
+        <div className="flex flex-col h-full w-full bg-black p-2 rounded overflow-hidden">
             {error && (
                 <div role="alert" className="bg-red-900 text-white p-2 mb-2 rounded text-sm">
                     {uiText("Error")}: {error}
@@ -298,11 +297,14 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
                     {onReconnect && <button onClick={onReconnect} className="px-2 py-1 border border-white/40 rounded hover:bg-white/10">{uiText(resuming ? "Reconectar ahora" : "Reconectar")}</button>}
                 </div>
             )}
-            <div
-                ref={terminalRef}
-                className="flex-grow h-full w-full"
-                style={{ minHeight: '200px' }}
-            />
+            <div className="relative flex-1 min-h-0">
+                {searchOpen && <TerminalSearch onSearch={search} onClose={closeSearch} />}
+                <div
+                    ref={terminalRef}
+                    className="h-full w-full"
+                    style={{ minHeight: '200px' }}
+                />
+            </div>
         </div>
     );
 }

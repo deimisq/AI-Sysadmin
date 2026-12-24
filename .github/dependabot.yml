@@ -5,23 +5,38 @@ updates:
     schedule:
       interval: weekly
     target-branch: testing
+    groups:
+      menores:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /frontend-web
     schedule:
       interval: weekly
     target-branch: testing
+    groups:
+      menores:
+        update-types: [minor, patch]
   - package-ecosystem: nuget
     directory: /apps/windows
     schedule:
       interval: weekly
     target-branch: testing
+    groups:
+      menores:
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     target-branch: testing
+    groups:
+      menores:
+        update-types: [minor, patch]
   - package-ecosystem: pip
     directory: /backend
     schedule:
       interval: weekly
     target-branch: testing
+    groups:
+      menores:
+        update-types: [minor, patch]

@@ -10,10 +10,32 @@ import asyncssh
 
 class Server(asyncssh.SSHServer):
     def begin_auth(self, username):
+        self.username = username
+        self.attempts = 0
         return True
 
     def password_auth_supported(self):
-        return True
+        return self.username == "lab"
+
+    # "mfa" asks for the account password and then a one-time code.
+    def kbdint_auth_supported(self):
+        return self.username == "mfa"
+
+    def get_kbdint_challenge(self, username, lang, submethods):
+        return "", "Synthetic second factor", "", [("Password: ", False)]
+
+    def validate_kbdint_response(self, username, responses):
+        self.attempts += 1
+        if self.attempts == 1 and list(responses) == [sys.argv[1]]:
+            return "", "", "", [("Verification code: ", True)]
+        return self.attempts == 2 and list(responses) == ["123456"]
+
+    # "key" accepts only the public key given as the second argument.
+    def public_key_auth_supported(self):
+        return self.username == "key"
+
+    def validate_public_key(self, username, key):
+        return key == asyncssh.import_public_key(sys.argv[2])
 
     def validate_password(self, username, password):
         return username == "lab" and password == sys.argv[1]
@@ -28,6 +50,10 @@ class SFTPServer(asyncssh.SFTPServer):
 
 
 async def process(session):
+    if session.command is None:
+        await session.stdin.readline()
+        session.exit(0)
+        return
     if session.command == "inspect-example":
         session.stdout.write("example: running\n")
         session.stderr.write("synthetic warning\n")

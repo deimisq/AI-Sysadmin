@@ -10,6 +10,7 @@ import { FileExplorer } from './terminal/FileExplorer';
 import { RDPComponent } from './rdp/RDPComponent';
 import { type Server } from '@/lib/api';
 import { isLocalWorkspace } from '../lib/workspace-mode';
+import { retryConnection } from '../lib/reconnect';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 
 interface TerminalComponentProps {
@@ -34,6 +35,7 @@ export default function TerminalComponent(props: TerminalComponentProps) {
     const [retryCount, setRetryCount] = useState(0);
     const [serverInfo, setServerInfo] = useState<{ host: string; username: string } | null>(null);
     const [showFiles, setShowFiles] = useState(false);
+    const [resuming, setResuming] = useState(false);
     const [forceSSH, setForceSSH] = useState(false);
     const connectionGeneration = useRef(0);
     const lastReconnectVersion = useRef(props.reconnectVersion ?? 0);
@@ -70,6 +72,7 @@ export default function TerminalComponent(props: TerminalComponentProps) {
         setSessionId(null);
         setServerInfo(null);
         setConnecting(false);
+        setResuming(false);
     }, []);
 
     useEffect(() => {
@@ -77,6 +80,41 @@ export default function TerminalComponent(props: TerminalComponentProps) {
         lastReconnectVersion.current = props.reconnectVersion;
         if (!isWindows || forceSSH) reconnectSession();
     }, [props.reconnectVersion, isWindows, forceSSH, reconnectSession]);
+
+    // La terminal anterior sigue visible mientras se reintenta; reconectar a mano o cerrar la pestaña lo detiene.
+    const resumeSession = async () => {
+        const attempt = ++connectionGeneration.current;
+        setResuming(true);
+        // El host no admite otra sesión para un destino temporal mientras la perdida siga registrada.
+        await sendCommand('ssh_disconnect', { sessionId }).catch(console.error);
+        await retryConnection(() => openSession(attempt, true), () => attempt === connectionGeneration.current);
+        if (attempt === connectionGeneration.current) setResuming(false);
+    };
+
+    const openSession = async (attempt: number, automatic = false) => {
+        if (!props.serverData) return;
+        const { fetchServerCredentials } = await import('@/lib/api');
+        const creds = props.serverData.quick_protocol ? { ...props.serverData, ssh_username: props.serverData.ssh_username || '', ssh_port: props.serverData.ssh_port || 22 } : await fetchServerCredentials(props.serverData.id);
+        if (attempt !== connectionGeneration.current) return;
+        setServerInfo({ host: creds.ip_address, username: creds.ssh_username });
+        const sid = await sendCommand('ssh_connect', {
+            ...(props.serverData.quick_protocol ? { temporaryServerId: props.serverData.id } : {}),
+            ...(isLocalWorkspace() && !props.serverData.quick_protocol ? { localServerId: props.serverData.id } : {}),
+            ...(automatic ? { automatic } : {}),
+            host: creds.ip_address,
+            port: creds.ssh_port,
+            username: creds.ssh_username,
+            password: creds.ssh_password || null,
+            privateKeyPath: creds.ssh_key_path || null
+        });
+        if (attempt !== connectionGeneration.current) {
+            if (sid) await sendCommand('ssh_disconnect', { sessionId: sid });
+            return;
+        }
+        if (!sid) throw new Error("Failed to get session ID");
+        setSessionId(sid);
+        setRetryCount(0);
+    };
 
     const autoConnect = async () => {
         if (!props.serverData) return;
@@ -93,45 +131,7 @@ export default function TerminalComponent(props: TerminalComponentProps) {
         setError(null);
 
         try {
-            console.log('[Terminal] Fetching credentials...');
-            const { fetchServerCredentials } = await import('@/lib/api');
-            const creds = props.serverData.quick_protocol ? { ...props.serverData, ssh_username: props.serverData.ssh_username || '', ssh_port: props.serverData.ssh_port || 22 } : await fetchServerCredentials(props.serverData.id);
-
-            console.log('[Terminal] Credentials fetched, sending ssh_connect...');
-            setServerInfo({ host: creds.ip_address, username: creds.ssh_username });
-
-            // Add console logs for debugging connection flow.
-            console.log(`[Bridge] Sending command: ssh_connect`, {
-                host: creds.ip_address,
-                port: creds.ssh_port,
-                username: creds.ssh_username,
-                password: creds.ssh_password ? '********' : null, // Mask password for logs
-                privateKeyPath: creds.ssh_key_path ? '[REDACTED]' : null
-            });
-            const env = isWebView2() ? 'WebView2' : (isTauri() ? 'Tauri' : 'Browser');
-            console.log(`[Bridge] Environment detected: ${env}`);
-
-            const sid = await sendCommand('ssh_connect', {
-                ...(props.serverData.quick_protocol ? { temporaryServerId: props.serverData.id } : {}),
-                ...(isLocalWorkspace() && !props.serverData.quick_protocol ? { localServerId: props.serverData.id } : {}),
-                host: creds.ip_address,
-                port: creds.ssh_port,
-                username: creds.ssh_username,
-                password: creds.ssh_password || null,
-                privateKeyPath: creds.ssh_key_path || null
-            });
-            if (attempt !== connectionGeneration.current) {
-                if (sid) await sendCommand('ssh_disconnect', { sessionId: sid });
-                return;
-            }
-
-            if (sid) {
-                setSessionId(sid);
-                setRetryCount(0);
-                console.log(`[Bridge] Received session ID: ${sid}`);
-            } else {
-                throw new Error("Failed to get session ID");
-            }
+            await openSession(attempt);
         } catch (e: any) {
             if (attempt !== connectionGeneration.current) return;
             console.error("SSH connection failed:", e);
@@ -184,6 +184,8 @@ export default function TerminalComponent(props: TerminalComponentProps) {
                             active={props.active}
                             clearVersion={props.clearVersion}
                             onReconnect={reconnectSession}
+                            onConnectionLost={resumeSession}
+                            resuming={resuming}
                             sessionId={sessionId}
                             serverId={props.serverData?.quick_protocol ? undefined : props.serverData?.id}
                         />

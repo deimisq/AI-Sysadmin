@@ -1,8 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Windows;
 using Renci.SshNet;
 
@@ -10,31 +6,25 @@ namespace AiSysadminDesktop;
 
 internal static class SshHostTrust
 {
-    private static readonly object Gate = new();
-    internal static void Configure(BaseClient client, string host, int port, Window owner)
+    private static readonly object PromptGate = new();
+    internal static readonly SshKnownHosts Known = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiSysadmin", "known-hosts.json"));
+
+    /// <param name="interactive">Con false, un servidor nuevo o cambiado se rechaza sin preguntar.</param>
+    internal static void Configure(BaseClient client, string host, int port, Window owner, bool interactive = true)
     {
         client.HostKeyReceived += (_, e) =>
         {
-            var fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('=');
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AiSysadmin", "known-hosts.json");
-            lock (Gate)
+            e.CanTrust = false;
+            var key = $"{host}:{port}";
+            var fingerprint = SshKnownHosts.Fingerprint(e.HostKey);
+            lock (PromptGate)
             {
-                var hosts = File.Exists(path)
-                    ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? new()
-                    : new Dictionary<string, string>();
-                var key = $"{host}:{port}";
-                if (hosts.TryGetValue(key, out var known))
-                {
-                    e.CanTrust = known == fingerprint;
-                    return;
-                }
-                e.CanTrust = owner.Dispatcher.Invoke(() => SshTrustDialog.Confirm(owner, key, fingerprint));
-                if (e.CanTrust)
-                {
-                    hosts[key] = fingerprint;
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllText(path, JsonSerializer.Serialize(hosts));
-                }
+                var known = Known.Find(key);
+                if (known == fingerprint) { e.CanTrust = true; return; }
+                if (!interactive || !owner.Dispatcher.Invoke(() => SshDialog.ConfirmHost(owner, key, fingerprint, known))) return;
+                Known.Save(key, fingerprint);
+                e.CanTrust = true;
             }
         };
     }

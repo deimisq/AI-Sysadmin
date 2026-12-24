@@ -5,6 +5,8 @@ namespace AiSysadminDesktop;
 
 public partial class MainWindow
 {
+    private void CloseSftpBrowser(string sessionId) { if (_sftpBrowsers.TryRemove(sessionId, out var browser)) browser.Dispose(); }
+
     private readonly SftpTransferJob _sftpTransfers = new();
 
     private SftpTransferJob.Snapshot StartSftpTransfer(string sessionId, string direction, string directory, string[] names,
@@ -82,7 +84,7 @@ public partial class MainWindow
             using var sftp = new SftpClient(source.ConnectionInfo);
             sftp.OperationTimeout = TimeSpan.FromSeconds(10);
             SshHostTrust.Configure(sftp, source.ConnectionInfo.Host, source.ConnectionInfo.Port, this);
-            sftp.Connect();
+            SshLogin.Connect(sftp);
             token.ThrowIfCancellationRequested();
 
             void Report(string fileName, int completed, int total, long bytes, long totalBytes)

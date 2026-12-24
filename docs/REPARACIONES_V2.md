@@ -13,7 +13,7 @@
 - El escritorio usa fetch del navegador, con validación TLS normal, y una API relativa. El puente nativo correlaciona cada solicitud y libera sus escuchas ante respuestas, errores o timeout.
 - Windows usa .NET 8, carga `wwwroot` en WebView2 y copia el bundle al compilar/publicar. Las solicitudes de API pasan por el proxy local sin desactivar TLS ni permitir redirecciones a otros orígenes.
 - RDP instancia el ActiveX instalado de Microsoft; se retiró la simulación. SSH utiliza colecciones concurrentes, cierre de recursos y la operación real de redimensionado del PTY.
-- Windows verifica la huella SSH: pide confirmación la primera vez y rechaza cambios posteriores. El backend utiliza known_hosts, sin desactivar su comprobación.
+- Windows verifica la huella SSH: pide confirmación la primera vez y, si cambia, muestra la huella guardada y la nueva antes de permitir reemplazarla. El backend utiliza known_hosts, sin desactivar su comprobación.
 - Se eliminaron registros que incluían contraseñas o claves privadas.
 - Se actualizaron los Dockerfiles, scripts raíz, empaquetado y CI a las rutas V2. El binario Linux tiene un punto de entrada que inicia Uvicorn.
 - SSH.NET se actualizó a 2026.0.0, versión corregida para [los avisos de seguridad publicados](https://github.com/sshnet/SSH.NET/releases/tag/2026.0.0).

@@ -47,6 +47,11 @@ public partial class MainWindow
             }
             return JsonSerializer.SerializeToElement(await _terminalContexts.ListAsync());
         }
+        if (type is "LOCAL_KNOWN_HOSTS_LIST" or "LOCAL_KNOWN_HOSTS_DELETE")
+        {
+            if (type == "LOCAL_KNOWN_HOSTS_DELETE") SshHostTrust.Known.Remove(payload.GetProperty("host").GetString()!);
+            return JsonSerializer.SerializeToElement(SshHostTrust.Known.List());
+        }
         var password = payload.GetProperty("password").GetString() ?? "";
         if (type == "LOCAL_BACKUP_EXPORT") return JsonSerializer.SerializeToElement(new { data = _localConnections.ExportBackup(password, payload.TryGetProperty("include_key_files", out var includeKeys) && includeKeys.ValueKind == JsonValueKind.True) });
         var data = payload.GetProperty("data").GetString() ?? "";

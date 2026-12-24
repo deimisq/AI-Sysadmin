@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { isTauri, isWebView2, sendCommand } from '../../lib/bridge';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import '@xterm/xterm/css/xterm.css';
 import { attachTerminalClipboard } from '../../lib/terminal-clipboard';
+import { screenText } from '../../lib/reconnect';
+import { TerminalSearch } from './TerminalSearch';
 import { uiText } from '../../lib/ui-language';
 import { toast } from 'sonner';
 
@@ -15,9 +18,12 @@ interface InteractiveTerminalProps {
     clearVersion?: number;
     onClose?: () => void;
     onReconnect?: () => void;
+    /** Se perdió la conexión sin que el usuario ni el servidor cerraran la terminal. */
+    onConnectionLost?: () => void;
+    resuming?: boolean;
 }
 
-export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0, onClose: _onClose, onReconnect }: InteractiveTerminalProps) {
+export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0, onClose: _onClose, onReconnect, onConnectionLost, resuming = false }: InteractiveTerminalProps) {
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -31,6 +37,27 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
     activeRef.current = active;
     const [error, setError] = useState<string | null>(null);
     const [ended, setEnded] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const searchAddonRef = useRef<SearchAddon | null>(null);
+    const searchingRef = useRef(false);
+    const previousScreenRef = useRef('');
+    const onConnectionLostRef = useRef(onConnectionLost);
+    onConnectionLostRef.current = onConnectionLost;
+
+    const search = (text: string, direction: 'current' | 'next' | 'previous') => {
+        // La búsqueda selecciona la coincidencia; esa selección no debe reemplazar el portapapeles.
+        searchingRef.current = true;
+        try {
+            return (direction === 'previous'
+                ? searchAddonRef.current?.findPrevious(text)
+                : searchAddonRef.current?.findNext(text, { incremental: direction === 'current' })) ?? false;
+        } finally { searchingRef.current = false; }
+    };
+    const closeSearch = () => {
+        setSearchOpen(false);
+        xtermRef.current?.clearSelection();
+        xtermRef.current?.focus();
+    };
 
     useEffect(() => {
         if (!active) return;
@@ -46,6 +73,7 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
 
     useEffect(() => {
         isMounted.current = true;
+        setEnded(false);
 
         const initTerminal = async () => {
             if (!terminalRef.current || xtermRef.current) return;
@@ -65,12 +93,27 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
 
             const fitAddon = new FitAddon();
             term.loadAddon(fitAddon);
+            const searchAddon = new SearchAddon();
+            term.loadAddon(searchAddon);
+            searchAddonRef.current = searchAddon;
+            term.attachCustomKeyEventHandler(event => {
+                if (event.type !== 'keydown' || event.code !== 'KeyF' || !event.ctrlKey || event.altKey) return true;
+                // En vim o less, Ctrl+F avanza página: allí la búsqueda se abre con Ctrl+Mayús+F.
+                if (!event.shiftKey && term.buffer.active.type === 'alternate') return true;
+                event.preventDefault();
+                setSearchOpen(true);
+                return false;
+            });
 
             term.open(terminalRef.current);
             fitAddon.fit();
 
             xtermRef.current = term;
             fitAddonRef.current = fitAddon;
+            if (previousScreenRef.current) {
+                term.write(`${previousScreenRef.current}\r\n\r\n--- ${uiText('Sesión nueva tras la reconexión')} ---\r\n\r\n`);
+                previousScreenRef.current = '';
+            }
 
 
             try {
@@ -99,7 +142,11 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
                 if (isWebView2()) {
                     const messageHandler = (event: any) => {
                         const msg = event.data;
-                        if (msg.type === 'PTY_CLOSED' && msg.ptyId === sessionId) { setEnded(true); return; }
+                        if (msg.type === 'PTY_CLOSED' && msg.ptyId === sessionId) {
+                            setEnded(true);
+                            if (msg.lost) onConnectionLostRef.current?.();
+                            return;
+                        }
                         if (msg.type === 'PTY_DATA' && msg.ptyId === sessionId) {
                             let data = msg.payload;
                             if (data) {
@@ -156,7 +203,12 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
                     }
                 });
 
-                clipboardCleanupRef.current = attachTerminalClipboard(term, terminalRef.current!, {
+                clipboardCleanupRef.current = attachTerminalClipboard({
+                    getSelection: () => term.getSelection(),
+                    onSelectionChange: listener => term.onSelectionChange(() => { if (!searchingRef.current) listener(); }),
+                    paste: text => term.paste(text),
+                    focus: () => term.focus(),
+                }, terminalRef.current!, {
                     readText: () => navigator.clipboard.readText(),
                     writeText: text => navigator.clipboard.writeText(text),
                 }, operation => toast.error(uiText(operation === 'copy'
@@ -224,14 +276,17 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
                 ptyIdRef.current = null;
             }
             if (xtermRef.current) {
+                previousScreenRef.current = screenText(xtermRef.current.buffer.normal);
                 xtermRef.current.dispose();
                 xtermRef.current = null;
+                searchAddonRef.current = null;
             }
         };
     }, [sessionId]);
 
     return (
-        <div className="flex flex-col h-full w-full bg-black p-2 rounded overflow-hidden">
+        <div className="flex flex-col h-full w-full bg-black p-2 rounded overflow-hidden relative">
+            {searchOpen && <TerminalSearch onSearch={search} onClose={closeSearch} />}
             {error && (
                 <div role="alert" className="bg-red-900 text-white p-2 mb-2 rounded text-sm">
                     {uiText("Error")}: {error}
@@ -239,8 +294,8 @@ export function InteractiveTerminal({ sessionId, active = true, clearVersion = 0
             )}
             {ended && (
                 <div role="alert" className="bg-amber-900 text-white p-2 mb-2 rounded text-sm flex items-center justify-between gap-3">
-                    <span>{uiText("La sesión terminó o se perdió la conexión.")}</span>
-                    {onReconnect && <button onClick={onReconnect} className="px-2 py-1 border border-white/40 rounded hover:bg-white/10">{uiText("Reconectar")}</button>}
+                    <span>{uiText(resuming ? "Se perdió la conexión. Reintentando conectar…" : "La sesión terminó o se perdió la conexión.")}</span>
+                    {onReconnect && <button onClick={onReconnect} className="px-2 py-1 border border-white/40 rounded hover:bg-white/10">{uiText(resuming ? "Reconectar ahora" : "Reconectar")}</button>}
                 </div>
             )}
             <div

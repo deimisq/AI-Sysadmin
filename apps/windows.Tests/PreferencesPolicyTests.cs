@@ -17,6 +17,11 @@ public class PreferencesPolicyTests
         Assert.Equal(expected, PreferencesPolicy.Allows("LOCAL_REQUEST", JsonSerializer.SerializeToElement(new { method, endpoint })));
 
     [Theory]
+    [InlineData("LOCAL_KNOWN_HOSTS_LIST")]
+    [InlineData("LOCAL_KNOWN_HOSTS_DELETE")]
+    public void AllowsManagingSavedHostFingerprints(string type) => Assert.True(PreferencesPolicy.Allows(type, JsonSerializer.SerializeToElement(new { })));
+
+    [Theory]
     [InlineData("SSH_CONNECT")]
     [InlineData("PTY_WRITE")]
     [InlineData("LOCAL_AI_DIAGNOSE")]

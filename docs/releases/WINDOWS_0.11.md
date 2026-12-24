@@ -57,3 +57,10 @@ Validación: pruebas sintéticas de versiones, descarga, hash, protección de to
 - El actualizador retira instaladores descargados con más de un día que quedaron sin aplicar, para no acumular espacio.
 - El backend independiente solo permite que un superadministrador asigne el rol `superadmin` al crear, editar o invitar usuarios, valida los roles y rechaza invitaciones anteriores con ese rol emitidas por otros administradores. Un administrador de organización ya no puede modificar ni eliminar a un superadministrador. Conviene revisar los usuarios con rol `superadmin` en despliegues existentes.
 - Actualización de dependencias de desarrollo de las interfaces (`semver`, `minimatch`) para corregir avisos de `npm audit`.
+
+- SSH: si cambia la huella de un servidor conocido, la app muestra la guardada y la nueva y permite reemplazarla tras confirmarla; antes la conexión fallaba sin explicación ni forma de resolverlo. **Configuración → General** lista las huellas aceptadas y permite eliminarlas.
+- SSH: admite claves privadas con frase de contraseña y servidores con autenticación interactiva (MFA). Los datos se piden en una ventana de la app y no se guardan. La lectura de carpetas SFTP mantiene su conexión abierta para no pedir un código por carpeta; cada transferencia usa una conexión propia y puede volver a pedirlo.
+- SSH: las conexiones envían una señal cada 30 segundos para evitar cortes por inactividad. Si se pierde la red, la pestaña reintenta hasta cinco veces, conservando el texto de la terminal, y no repite comandos. No reintenta si el servidor rechaza el acceso o si hace falta responder una pregunta.
+- La pestaña SSH ahora también avisa cuando la terminal remota termina con `exit`.
+- Búsqueda en la terminal con Ctrl+F (Ctrl+Mayús+F dentro de vim, less y programas similares), sin alterar el portapapeles.
+- Dependabot agrupa las actualizaciones menores y sus ramas ya no publican versiones preliminares.

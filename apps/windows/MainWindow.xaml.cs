@@ -23,6 +23,7 @@ namespace AiSysadminDesktop
         // SSH & PTY Sessions
         private readonly ConcurrentDictionary<string, SshClient> _sshClients = new();
         private readonly ConcurrentDictionary<string, ShellStream> _shellStreams = new();
+        private readonly ConcurrentDictionary<string, SftpClient> _sftpBrowsers = new();
         private readonly System.Threading.SemaphoreSlim _sftpGate = new(1, 1);
         private string _uiOrigin = "https://appassets.local";
         private volatile bool _closing;
@@ -282,6 +283,12 @@ namespace AiSysadminDesktop
                         }
                         if (type == "DESKTOP_UI_FAILED") { ShowStartupError("UI_RENDER_ERROR"); return; }
 
+                        if (type is "LOCAL_KNOWN_HOSTS_LIST" or "LOCAL_KNOWN_HOSTS_DELETE")
+                        {
+                            var hosts = await HandlePreferencesAsync(type, root.GetProperty("payload").Clone());
+                            if (!_closing) MainWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { requestId, result = hosts }));
+                            return;
+                        }
                         if (type is "LOCAL_CONTEXT_LIST" or "LOCAL_CONTEXT_DELETE")
                         {
                             var payload = root.GetProperty("payload").Clone();
@@ -400,34 +407,19 @@ namespace AiSysadminDesktop
                                     pass = localTarget.Password; keyPath = localTarget.PrivateKey;
                                 }
 
+                                // Una reconexión automática no abre diálogos ni acepta identidades nuevas.
+                                var automatic = payload.TryGetProperty("automatic", out var auto) && auto.ValueKind == JsonValueKind.True;
                                 string sessionId = Guid.NewGuid().ToString();
                                 Console.WriteLine($"[SSH] Attempting connection to {host}:{port} as {user}");
 
                                 _ = Task.Run(async () => {
                                     SshClient? pendingClient = null;
                                     try {
-                                        ConnectionInfo connInfo;
-                                        if (!string.IsNullOrEmpty(keyPath)) {
-                                            PrivateKeyFile keyFile;
-                                            if (keyPath.Trim().StartsWith("-----BEGIN")) {
-                                                // It's the key content, not a path
-                                                using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(keyPath))) {
-                                                    keyFile = new PrivateKeyFile(ms);
-                                                    connInfo = new ConnectionInfo(host, port, user, new PrivateKeyAuthenticationMethod(user, keyFile));
-                                                }
-                                            } else {
-                                                // It's a file path
-                                                keyFile = new PrivateKeyFile(keyPath);
-                                                connInfo = new ConnectionInfo(host, port, user, new PrivateKeyAuthenticationMethod(user, keyFile));
-                                            }
-                                        } else {
-                                            connInfo = new ConnectionInfo(host, port, user, new PasswordAuthenticationMethod(user, pass ?? ""));
-                                        }
-
+                                        var connInfo = SshLogin.Create(host, port, user, pass, keyPath, (question, echo) =>
+                                            automatic ? null : Dispatcher.Invoke(() => SshDialog.Ask(this, $"{user}@{host}:{port}", question, echo)));
                                         var client = pendingClient = new SshClient(connInfo);
-                                        client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(20);
-                                        SshHostTrust.Configure(client, host, port, this);
-                                        client.Connect();
+                                        SshHostTrust.Configure(client, host, port, this, !automatic);
+                                        SshLogin.Connect(client);
                                         if (_closing) throw new OperationCanceledException("The application is closing");
                                         _sshClients[sessionId] = client;
                                         if (localTarget != null) { _localSessions[sessionId] = (localTarget.ServerId, localTarget.Fingerprint); _terminalContexts.Register(sessionId, localTarget.ServerId, localTarget.Fingerprint); }
@@ -449,7 +441,7 @@ namespace AiSysadminDesktop
                                         if (temporaryServerId is { } temporary) _localConnections.CloseTemporaryTarget(temporary, sessionId);
                                         Console.WriteLine($"[SSH] Error: {ex.Message}");
                                         await Dispatcher.InvokeAsync(() => {
-                                            var errorObj = JsonSerializer.Serialize(new { type = "SSH_ERROR", requestId, error = ex.Message, message = ex.Message });
+                                            var errorObj = JsonSerializer.Serialize(new { type = "SSH_ERROR", requestId, error = ex.Message, message = ex.Message, retryable = SshLogin.IsNetworkFailure(ex) });
                                             MainWebView.CoreWebView2.PostWebMessageAsJson(errorObj);
                                         });
                                     }
@@ -494,10 +486,20 @@ namespace AiSysadminDesktop
                                 if (!_sshClients.TryGetValue(sessionId, out var source) || !source.IsConnected)
                                     throw new InvalidOperationException("La sesión SSH está cerrada.");
                                 var listing = await Task.Run(() => {
-                                    using var sftp = new SftpClient(source.ConnectionInfo);
-                                    sftp.OperationTimeout = TimeSpan.FromSeconds(10);
-                                    SshHostTrust.Configure(sftp, source.ConnectionInfo.Host, source.ConnectionInfo.Port, this);
-                                    sftp.Connect();
+                                    // Se conserva abierta: con MFA, cada conexión nueva volvería a pedir un código.
+                                    if (_sftpBrowsers.TryGetValue(sessionId, out var sftp) && !sftp.IsConnected) { CloseSftpBrowser(sessionId); sftp = null; }
+                                    if (sftp == null)
+                                    {
+                                        sftp = new SftpClient(source.ConnectionInfo) { OperationTimeout = TimeSpan.FromSeconds(10) };
+                                        try
+                                        {
+                                            SshHostTrust.Configure(sftp, source.ConnectionInfo.Host, source.ConnectionInfo.Port, this);
+                                            SshLogin.Connect(sftp);
+                                        }
+                                        catch { sftp.Dispose(); throw; }
+                                        _sftpBrowsers[sessionId] = sftp;
+                                        if (!_sshClients.ContainsKey(sessionId)) CloseSftpBrowser(sessionId);
+                                    }
                                     return LocalSftpBrowser.List(sftp, path);
                                 });
                                 if (!_sshClients.TryGetValue(sessionId, out var current) || current != source || !source.IsConnected)
@@ -515,7 +517,7 @@ namespace AiSysadminDesktop
                                 int cols = payload.GetProperty("cols").GetInt32();
 
                                 if (_sshClients.TryGetValue(sessionId, out var client)) {
-                                    var stream = await Task.Run(() => client.CreateShellStream("xterm-256color", (uint)cols, (uint)rows, (uint)cols, (uint)rows, 1024));
+                                    var stream = await Task.Run(() => SshLogin.OpenShell(client, (uint)cols, (uint)rows));
                                     if (!_sshClients.ContainsKey(sessionId)) { stream.Dispose(); throw new InvalidOperationException("Session closed"); }
                                     if (_shellStreams.TryRemove(sessionId, out var previous)) previous.Dispose();
                                     _shellStreams[sessionId] = stream;
@@ -541,9 +543,7 @@ namespace AiSysadminDesktop
                                                     await Dispatcher.InvokeAsync(() => {
                                                         MainWebView.CoreWebView2.PostWebMessageAsJson(jsonMsg);
                                                     });
-                                                } else {
-                                                    await Task.Delay(10);
-                                                }
+                                                } else break; // Read solo devuelve 0 cuando la terminal remota terminó.
                                             }
                                         } catch (Exception ex) {
                                             Console.WriteLine("[PTY] Read Error: " + ex.Message);
@@ -551,7 +551,7 @@ namespace AiSysadminDesktop
                                         _interactiveChat.Close(sessionId);
                                         // Cierre no solicitado (el usuario lo retira de _shellStreams antes): avisa a la interfaz.
                                         if (_shellStreams.ContainsKey(sessionId)) {
-                                            try { await Dispatcher.InvokeAsync(() => MainWebView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "PTY_CLOSED", ptyId = sessionId }))); } catch { }
+                                            try { await Dispatcher.InvokeAsync(() => MainWebView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "PTY_CLOSED", ptyId = sessionId, lost = !client.IsConnected }))); } catch { }
                                         }
                                         Console.WriteLine($"[PTY] Reading loop ended for: {sessionId}");
                                     });
@@ -619,6 +619,7 @@ namespace AiSysadminDesktop
                                     _sftpTransfers.Cancel(sessionId);
                                     if (_shellStreams.TryRemove(sessionId, out var stream)) stream.Dispose();
                                     if (_sshClients.TryRemove(sessionId, out var client)) {
+                                        CloseSftpBrowser(sessionId);
                                         _terminalContexts.Close(sessionId);
                                         if (_localSessions.TryRemove(sessionId, out var target) && target.Id < 0) _localConnections.CloseTemporaryTarget(target.Id, sessionId);
                                         client.Disconnect();
@@ -662,6 +663,7 @@ namespace AiSysadminDesktop
             _taskAgent.Dispose();
             foreach (var id in _shellStreams.Keys)
                 if (_shellStreams.TryRemove(id, out var stream)) stream.Dispose();
+            foreach (var id in _sftpBrowsers.Keys) CloseSftpBrowser(id);
             foreach (var id in _sshClients.Keys)
                 if (_sshClients.TryRemove(id, out var client)) client.Dispose();
             DisconnectAllRdp();

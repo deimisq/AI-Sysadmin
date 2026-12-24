@@ -282,7 +282,7 @@ export function ServerFormDialog({ open, onOpenChange, serverToEdit, groups, onS
                             onChange={(e) => setFormData({ ...formData, ssh_key_path: e.target.value })}
                             placeholder={uiText('Pega el contenido de tu clave privada SSH')}
                         />
-                        <p className="text-xs text-gray-500">{uiText("Proporciona contraseña SSH o ruta de clave privada (prioridad a clave).")}</p>
+                        <p className="text-xs text-gray-500">{uiText("Proporciona contraseña SSH o ruta de clave privada (prioridad a clave).")}{local && <>{" "}{uiText("Si la clave tiene frase de contraseña, se pide al conectar y no se guarda.")}</>}</p>
                     </div>}
 
                     <div className="space-y-2">

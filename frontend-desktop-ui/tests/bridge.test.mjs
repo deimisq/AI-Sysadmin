@@ -48,11 +48,19 @@ test('desktop lifecycle notifications do not create pending command listeners', 
 
 test('unanswered requests time out and remove the listener', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const request = sendCommand('ssh_connect');
+    const request = sendCommand('pty_create');
     const rejected = assert.rejects(request, /Tiempo de espera/);
     t.mock.timers.tick(35001);
     await rejected;
     assert.equal(host.handlers.size, 0);
+});
+
+test('SSH connections wait for identity or MFA dialogs beyond the ordinary limit', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const request = sendCommand('ssh_connect');
+    t.mock.timers.tick(5 * 60 * 1000);
+    host.reply({ requestId: host.sent[0].requestId, error: 'sin red', retryable: true });
+    await assert.rejects(request, error => error.retryable === true);
 });
 
 test('web browser reports that native features are unavailable', async () => {

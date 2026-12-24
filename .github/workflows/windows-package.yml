@@ -1,7 +1,8 @@
 name: Build and release Windows installers
 on:
   push:
-    branches: ['**']
+    # Los PR de Dependabot se validan en ci.yml y security.yml; sus ramas no publican versiones.
+    branches: ['**', '!dependabot/**']
   workflow_dispatch:
 
 permissions:
@@ -130,7 +131,7 @@ jobs:
           test "${#checksum_files[@]}" -eq 1
           asset_dir="$(dirname "${checksum_files[0]}")"
           (cd "$asset_dir" && sha256sum --check SHA256SUMS.txt)
-          printf 'Compilación automática de Windows x64.\n\nRama: `%s`\nCommit: `%s`\n\nDescargá el instalador `*-setup.exe` o el ZIP portable. Incluye el runtime .NET y requiere WebView2 Runtime. La firma Authenticode solo existe si el mantenedor configuró un certificado; comprueba la firma del instalador antes de asumir que está firmado.\n' "$SOURCE_REF" "$SOURCE_SHA" > release-notes.md
+          printf 'Compilación automática de Windows x64.\n\nRama: `%s`\nCommit: `%s`\n\nDescarga el instalador `*-setup.exe` o el ZIP portable. Incluye el runtime .NET y requiere WebView2 Runtime. La firma Authenticode solo existe si el mantenedor configuró un certificado; comprueba la firma del instalador antes de asumir que está firmado.\n' "$SOURCE_REF" "$SOURCE_SHA" > release-notes.md
           if [[ -f "$asset_dir/RELEASE_NOTES.md" ]]; then printf '\n' >> release-notes.md; cat "$asset_dir/RELEASE_NOTES.md" >> release-notes.md; fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then echo "Release already published; keeping immutable assets."; exit 0; fi
           release_flags=(--prerelease --latest=false)

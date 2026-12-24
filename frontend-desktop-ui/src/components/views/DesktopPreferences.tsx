@@ -8,6 +8,7 @@ import { preferencesSection, type PreferencesSection } from '../../lib/preferenc
 
 const LocalAiSettings = lazy(() => import('../ai/LocalAiSettings').then(module => ({ default: module.LocalAiSettings })));
 const LocalBackupSettings = lazy(() => import('../settings/LocalBackupSettings').then(module => ({ default: module.LocalBackupSettings })));
+const KnownHostsSettings = lazy(() => import('../settings/KnownHostsSettings').then(module => ({ default: module.KnownHostsSettings })));
 const TerminalContextSettings = lazy(() => import('../settings/TerminalContextSettings').then(module => ({ default: module.TerminalContextSettings })));
 
 const categories = [
@@ -81,6 +82,7 @@ export function DesktopPreferences() {
                         <div><dt>{uiText("Idioma")}</dt><dd>{appLanguage() === uiText('en') ? 'English' : uiText('Español')}</dd></div>
                     </dl>
                     <p className="mt-6 text-xs text-[#b4b4b4]">{uiText("Las conexiones abiertas permanecen activas mientras consultas la configuración.")}{" "}{floating ? uiText('Puedes mover esta ventana y seguir trabajando en la principal.') : uiText('Usa la flecha superior para volver.')}</p>
+                    {local && open && <Suspense fallback={null}><KnownHostsSettings /></Suspense>}
                 </div>
                 {local && open && <>
                     {visited.includes('ai') && <div role="tabpanel" id="preferences-page-ai" aria-labelledby="preferences-ai" hidden={selected !== 'ai'} className="settings-page"><Suspense fallback={<p role="status">{uiText("Cargando proveedor de IA…")}</p>}><LocalAiSettings /></Suspense></div>}

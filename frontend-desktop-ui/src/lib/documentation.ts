@@ -33,9 +33,13 @@ Administra conexiones SSH y RDP, transfiere archivos por SFTP y consulta a un pr
 ## Antes de preguntar
 Selecciona la pestaña correcta y revisa el destino y las opciones de contexto del acompañante. RDP no proporciona la misma información que una terminal SSH.`, ['ssh', 'rdp', 'providers']),
         article('ssh', 'Conexiones', 'Terminal SSH', 'Sesiones guardadas, conexiones rápidas y comandos interactivos.', `## Preparar el acceso
-Crea una conexión SSH con dirección, puerto, usuario y autenticación. No es obligatorio usar root: elige los permisos que necesites. Si utilizas un archivo de clave privada, debe seguir disponible en su ruta.
+Crea una conexión SSH con dirección, puerto, usuario y autenticación. No es obligatorio usar root: elige los permisos que necesites. Si utilizas un archivo de clave privada, debe seguir disponible en su ruta. Si la clave tiene frase de contraseña o el servidor pide un código adicional (MFA), la app lo solicita al conectar y no lo guarda.
+## Verificar la identidad del servidor
+En la primera conexión, compara la huella con la que indique el administrador. Si más adelante cambia, la app muestra la guardada y la nueva: reemplázala solo si el administrador confirma el cambio. En **Configuración → General** puedes ver y eliminar las huellas guardadas.
 ## Trabajar en la terminal
 La sesión conserva su estado, incluido el directorio de trabajo. Puedes ejecutar comandos manualmente y preguntar después por su salida. Cerrar la pestaña termina la sesión; las preferencias de presentación no vuelven a conectar equipos. Si el servidor cierra la conexión, la pestaña muestra un aviso con el botón **Reconectar**, que abre una sesión nueva.
+Si se pierde la red, la app reintenta hasta cinco veces y conserva el texto de la terminal. La sesión nueva no recupera el directorio ni los procesos anteriores y no repite comandos. Si hace falta una frase, un código o verificar una huella, usa **Reconectar**.
+Pulsa Ctrl+F para buscar en la terminal; Intro avanza y Mayús+Intro retrocede. Dentro de vim, less y programas similares usa Ctrl+Mayús+F.
 
 Al abrir o activar una pestaña SSH, la terminal queda enfocada para escribir. Haz clic derecho en la pestaña para reiniciar la sesión, reconectarla, limpiar la terminal o cerrarla. Estas opciones actúan sobre la pestaña seleccionada.
 Seleccionar texto en la terminal SSH lo copia al portapapeles. El clic derecho pega su contenido en esa misma terminal y respeta el modo de pegado del servidor. El texto puede incluir saltos de línea; revísalo antes de pegarlo. También puedes usar Ctrl+V.
@@ -162,9 +166,13 @@ Manage SSH/RDP connections, transfer files with SFTP and use your own AI provide
 ## Before asking
 Select the correct tab and check the companion's destination and context options. RDP does not provide the same information as SSH.`, ['ssh', 'rdp', 'providers']),
         article('ssh', 'Connections', 'SSH terminal', 'Saved sessions, quick connections and interactive commands.', `## Prepare access
-Create an SSH connection with address, port, username and authentication. Root is not required: choose the permissions needed. File-based private keys must remain accessible at their path.
+Create an SSH connection with address, port, username and authentication. Root is not required: choose the permissions needed. File-based private keys must remain accessible at their path. If the key has a passphrase or the server asks for an additional code (MFA), the app requests it when connecting and does not save it.
+## Verify the server identity
+On the first connection, compare the fingerprint with the one provided by the administrator. If it changes later, the app shows the saved and new ones: replace it only if the administrator confirms the change. View and delete saved fingerprints in **Settings → General**.
 ## Work in the terminal
 The session preserves state, including its working directory. Run commands manually and ask about their output later. Closing the tab ends the session; presentation preferences do not reconnect computers. If the server closes the connection, the tab shows a notice with a **Reconnect** button that opens a new session.
+If the network drops, the app retries up to five times and keeps the terminal text. The new session does not recover the previous directory or processes and does not repeat commands. If a passphrase, code or fingerprint check is needed, use **Reconnect**.
+Press Ctrl+F to search the terminal; Enter moves forward and Shift+Enter back. Inside vim, less and similar programs use Ctrl+Shift+F.
 
 An SSH terminal receives focus when its tab opens or becomes active. Right-click the tab to restart or reconnect the session, clear the terminal or close the tab. These actions apply to the selected tab.
 Selecting text in the SSH terminal copies it to the clipboard. Right-click pastes into that terminal and respects the server's paste mode. Text may contain newlines; review it before pasting. You can also use Ctrl+V.

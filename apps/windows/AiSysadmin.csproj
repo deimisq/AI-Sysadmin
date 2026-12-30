@@ -25,8 +25,8 @@
 
   <ItemGroup>
     <!-- El navegador embebido -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2957.106" />
-    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <ItemGroup>
